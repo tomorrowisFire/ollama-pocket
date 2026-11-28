@@ -149,6 +149,41 @@ assert "new DocumentBatchReport(plan,finished,model,terminalReason" in deep_batc
 assert "restorePreviousReport(" in deep_batch
 assert "if(!startAuthorized.getAsBoolean()){toast(R.string.deep_follow_expired);return;}" in deep_batch
 assert "active.runFollowUp(request)" in deep_batch
+
+# F12 r016: private session UI must preserve the existing inference/reward boundary.
+saved_entry=main.split("private void openSavedDocumentBatch(",1)[1].split("private void chooseAttachmentRange(",1)[0]
+assert "documentBatch.showSaved();" in saved_entry and "this::deepAuthorized" in saved_entry
+assert "ownsLoadedScope()" in saved_entry and "model.equals(currentModel)" in saved_entry
+assert "deepSavedButton.setEnabled(!busy);" in main
+saved_screen=deep_batch.split("void showSaved(){",1)[1].split("private void openScreen(",1)[0]
+assert "startAuthorized.getAsBoolean()" not in saved_screen
+save_private=deep_batch.split("private void savePrivateSession(){",1)[1].split("private boolean privateUiReady()",1)[0]
+assert "confirm(title,s(R.string.deep_session_save_notice)" in save_private
+assert "DeepSessionPayload.encode(published,extra,session)" in save_private
+assert "DeepSessionAndroidStorage.open(owner,id,expected==null)" in save_private
+assert "store.write(expected,payload)" in save_private and "java.util.Arrays.fill(payload,(byte)0)" in save_private
+assert "savedSessionRevision!=previousRevision" in save_private and "session.count()!=turns" in save_private
+restore_private=deep_batch.split("private void readPrivateSession(",1)[1].split("private void reviewPrivateDiscard(",1)[0]
+assert "DeepSessionAndroidStorage.open(owner,id,false)" in restore_private
+assert "DeepSessionPayload.decode(payload)" in restore_private
+assert "if(!model.equals(published.model))" in restore_private
+assert "confirm(R.string.deep_session_restore," in restore_private
+assert "if(!privateUiReady()||!emptyPrivateWorkspace())return;" in restore_private
+assert "resumeCheckpoint=extra==null?null:extra.result" in restore_private
+assert "followSession=loaded.value.dialogue" in restore_private
+assert "savedSessionRevision=loaded.revision.clone()" in restore_private
+assert not any(token in restore_private for token in ("active.run(", "active.resume(", "runFollowUp(", "requestDeepReward(", "store.write("))
+discard_private=deep_batch.split("private void reviewPrivateDiscard(",1)[1].split("private void exportResumeProgress(",1)[0]
+assert discard_private.index("catalog.inspect(id)") < discard_private.index("confirm(R.string.deep_session_delete,") < discard_private.index("catalog.discardReviewed(review)")
+assert "removed.equals(savedSessionId)" in discard_private
+session_keys=set(re.findall(r"R\.string\.(deep_session_[a-z_]+)",main+deep_batch))
+assert len(session_keys)==17
+for locale in ("values","values-ko","values-ja","values-b+zh+Hans","values-b+zh+Hant"):
+    strings=ET.parse(res/locale/"strings.xml").getroot().findall("string")
+    names=[e.get("name") for e in strings if e.get("name","").startswith("deep_session_")]
+    assert set(names)==session_keys and len(names)==len(session_keys),locale
+    assert all(e.text and e.text.strip() for e in strings if e.get("name") in session_keys),locale
+
 # F12 r010: explicit local workspace renewal; no automatic new inference.
 assert "batch.beginReward()" in main and "batch.rewardRequestValid()" in main
 assert "documentBatch.suspendForReward(ads!=null&&ads.rewardDisplayed())" in main

@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r015-core-catalog-candidate",
+  "revision": "F12-file-intake-r016-private-session-ui-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "aa84ec5065ceae0e41bacac725dbf5063194e696",
+  "priorCandidate": "6598ac84380adfca8e705de46a9133df30f3f3a8",
   "modules": [
     {
       "stage": "A-text",
@@ -163,7 +163,15 @@
     {
       "stage": "AP-catalog-reviewed-discard",
       "sha": "8e69d50aaf4181fa740bb5484f43841598b99b62"
+    },
+    {
+      "stage": "AQ-reviewed-save-ui",
+      "sha": "16014888d16757e26158c1686daa710702960a47"
+    },
+    {
+      "stage": "AR-reviewed-restore-discard-ui",
+      "sha": "fc3c0ef669c696aee2b95983d07a39f263ae5755"
     }
   ],
-  "reason": "Official r014c exact FAST 46199638069 and FULL 46199638106 completed successfully. Preserve integrated r015 AJ–AO, add AP bounded private catalog and explicit reviewed ciphertext discard, register sixth host test and exact three scope additions. AP host fixture 26/26 PASS with matching Git blobs; adapter/UI/Android lifecycle and combined exact CI NOT_RUN. No UI invocation, no automatic deletion, no entitlement or release change."
+  "reason": "r015 core+AP exact FAST 46200399711/FULL 46200399725 passed all required jobs and official ref promotion was verified. Integrate AQ and AR, 17 new resource keys in five locales, exact added document paths and new source guard assertions. Explicit encrypted save/update, authenticated reviewed restore into empty matching-model local workspace, and individually reviewed exact-ciphertext discard; no persisted grant or automatic inference. New candidate exact CI and device tests NOT_RUN. Official post-promotion CI must finish before advancing validation."
 }

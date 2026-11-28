@@ -1475,4 +1475,21 @@
     <string name="deep_resume_checkpoint_retained">Previous report and dialogue retained. %1$d completed excerpts are held separately for the next resume.</string>
     <string name="deep_resume_progress_save">Save additional analysis progress (JSON)</string>
     <string name="deep_resume_progress_notice">This file contains additional completed generated notes and source ranges, not the original source excerpts or a restorable session. The published report and its dialogue are unchanged. Opening the document picker may close this in-memory workspace; save any other required reports first.</string>
+    <string name="deep_session_open">Saved analysis sessions</string>
+    <string name="deep_session_save">Save private session</string>
+    <string name="deep_session_update">Update saved session</string>
+    <string name="deep_session_restore">Restore saved session</string>
+    <string name="deep_session_delete">Delete saved session</string>
+    <string name="deep_session_choose">Choose a saved session</string>
+    <string name="deep_session_empty">No saved sessions</string>
+    <string name="deep_session_save_notice">Save the extracted text (which may include all text of small files), report, analysis progress and completed dialogue in encrypted private storage on this device. Original attachment binaries and reward access are not saved. Losing the encryption key or uninstalling the app may make recovery impossible.</string>
+    <string name="deep_session_update_notice">This replaces only the reviewed saved version. If it has changed, the update will be refused.</string>
+    <string name="deep_session_restore_notice">Open the reviewed report, progress and dialogue without starting inference. Starting a new analysis or follow-up still requires valid access.</string>
+    <string name="deep_session_delete_notice">Permanently delete only this selected encrypted copy? This also allows deliberate deletion of an unreadable copy. The report currently open in memory is not deleted. This action cannot be undone.</string>
+    <string name="deep_session_saved">Private session saved</string>
+    <string name="deep_session_restored">Private session restored</string>
+    <string name="deep_session_deleted">Saved copy deleted</string>
+    <string name="deep_session_failed">Private session operation failed. Check the saved sessions before retrying.</string>
+    <string name="deep_session_model_mismatch">Saved model does not match</string>
+    <string name="deep_session_model_notice">Select the saved model before restoring. No model is switched automatically.</string>
 </resources>

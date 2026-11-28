@@ -1475,4 +1475,21 @@
     <string name="deep_resume_checkpoint_retained">기존 보고서와 대화를 유지했습니다. 다음 이어하기에 사용할 완료 발췌문 %1$d개를 별도로 보관합니다.</string>
     <string name="deep_resume_progress_save">추가 분석 진행분 저장(JSON)</string>
     <string name="deep_resume_progress_notice">추가 완료된 생성 요약 및 출처 범위를 저장합니다. 원문 발췌문이나 복원 가능한 세션은 포함하지 않습니다. 기존 보고서와 대화는 변경되지 않습니다. 파일 저장 화면을 열면 메모리 내 작업공간이 닫힐 수 있으므로 필요한 다른 보고서를 먼저 저장하세요.</string>
+    <string name="deep_session_open">저장된 분석 세션</string>
+    <string name="deep_session_save">비공개 세션 저장</string>
+    <string name="deep_session_update">저장 세션 갱신</string>
+    <string name="deep_session_restore">저장 세션 복원</string>
+    <string name="deep_session_delete">저장 세션 삭제</string>
+    <string name="deep_session_choose">저장된 세션을 선택하세요</string>
+    <string name="deep_session_empty">저장된 세션이 없습니다</string>
+    <string name="deep_session_save_notice">추출 텍스트(작은 파일은 전체 텍스트가 포함될 수 있음), 보고서, 분석 진행분 및 완료된 대화를 이 기기의 암호화된 비공개 저장소에 저장합니다. 원본 첨부 바이너리와 광고 이용권은 저장하지 않습니다. 암호화 키가 손실되거나 앱을 삭제하면 복원할 수 없을 수 있습니다.</string>
+    <string name="deep_session_update_notice">검토한 저장본만 교체합니다. 저장본이 변경된 경우 갱신하지 않습니다.</string>
+    <string name="deep_session_restore_notice">검토한 보고서, 진행분 및 대화를 새 추론 없이 엽니다. 신규 분석 또는 후속 질문을 실행하려면 유효한 이용권이 필요합니다.</string>
+    <string name="deep_session_delete_notice">선택한 암호화 저장본만 영구 삭제할까요? 읽을 수 없는 저장본도 명시적으로 삭제할 수 있습니다. 현재 메모리에 열린 보고서는 삭제되지 않습니다. 이 작업은 되돌릴 수 없습니다.</string>
+    <string name="deep_session_saved">비공개 세션을 저장했습니다</string>
+    <string name="deep_session_restored">비공개 세션을 복원했습니다</string>
+    <string name="deep_session_deleted">저장본을 삭제했습니다</string>
+    <string name="deep_session_failed">비공개 세션 작업에 실패했습니다. 다시 시도하기 전에 저장 세션을 확인하세요.</string>
+    <string name="deep_session_model_mismatch">저장된 모델이 일치하지 않습니다</string>
+    <string name="deep_session_model_notice">복원하기 전에 저장 당시의 모델을 선택하세요. 모델을 자동으로 변경하지 않습니다.</string>
 </resources>

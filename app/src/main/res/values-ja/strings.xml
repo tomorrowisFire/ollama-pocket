@@ -1475,4 +1475,21 @@
     <string name="deep_resume_checkpoint_retained">以前のレポートと対話を保持しました。次の再開用に完了済みの抜粋 %1$d 件を別途保持します。</string>
     <string name="deep_resume_progress_save">追加の分析進捗を保存（JSON）</string>
     <string name="deep_resume_progress_notice">追加で完了した生成メモと出典範囲を保存します。原文の抜粋や復元可能なセッションは含みません。既存のレポートと対話は変更されません。保存画面を開くとメモリ内の作業領域が閉じる場合があるため、必要な他のレポートを先に保存してください。</string>
+    <string name="deep_session_open">保存した分析セッション</string>
+    <string name="deep_session_save">非公開セッションを保存</string>
+    <string name="deep_session_update">保存済みセッションを更新</string>
+    <string name="deep_session_restore">保存済みセッションを復元</string>
+    <string name="deep_session_delete">保存済みセッションを削除</string>
+    <string name="deep_session_choose">保存済みセッションを選択</string>
+    <string name="deep_session_empty">保存済みセッションがありません</string>
+    <string name="deep_session_save_notice">抽出テキスト（小さなファイルでは全文を含む場合があります）、レポート、分析の進捗、完了した対話をこの端末の暗号化された非公開ストレージに保存します。添付ファイルの元のバイナリや広告利用権は保存しません。暗号鍵の喪失やアプリの削除により復元できなくなる場合があります。</string>
+    <string name="deep_session_update_notice">確認した保存版だけを置き換えます。保存版が変更されていた場合、更新は拒否されます。</string>
+    <string name="deep_session_restore_notice">確認したレポート、進捗、対話を新たな推論なしで開きます。新しい分析や追加質問には有効な利用権が必要です。</string>
+    <string name="deep_session_delete_notice">選択した暗号化コピーだけを完全に削除しますか？ 読み取れないコピーも明示的に削除できます。現在メモリで開いているレポートは削除されません。この操作は元に戻せません。</string>
+    <string name="deep_session_saved">非公開セッションを保存しました</string>
+    <string name="deep_session_restored">非公開セッションを復元しました</string>
+    <string name="deep_session_deleted">保存済みコピーを削除しました</string>
+    <string name="deep_session_failed">非公開セッションの操作に失敗しました。再試行の前に保存済みセッションを確認してください。</string>
+    <string name="deep_session_model_mismatch">保存時のモデルと一致しません</string>
+    <string name="deep_session_model_notice">復元する前に保存時のモデルを選択してください。モデルは自動で変更されません。</string>
 </resources>

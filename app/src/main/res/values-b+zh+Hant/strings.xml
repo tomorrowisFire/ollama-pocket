@@ -1475,4 +1475,21 @@
     <string name="deep_resume_checkpoint_retained">已保留原報告和對話。另行保留 %1$d 段已完成摘錄供下次繼續分析。</string>
     <string name="deep_resume_progress_save">儲存額外分析進度（JSON）</string>
     <string name="deep_resume_progress_notice">此檔案包含新增的已完成生成筆記及來源範圍，不包含原文摘錄或可復原的工作階段。原報告和對話保持不變。開啟檔案儲存畫面可能關閉記憶體中的工作區，請先儲存其他所需報告。</string>
+    <string name="deep_session_open">已儲存的分析工作階段</string>
+    <string name="deep_session_save">儲存私密工作階段</string>
+    <string name="deep_session_update">更新已儲存工作階段</string>
+    <string name="deep_session_restore">還原已儲存工作階段</string>
+    <string name="deep_session_delete">刪除已儲存工作階段</string>
+    <string name="deep_session_choose">選擇已儲存的工作階段</string>
+    <string name="deep_session_empty">沒有已儲存的工作階段</string>
+    <string name="deep_session_save_notice">將擷取文字（小型檔案可能包含全文）、報告、分析進度及已完成對話儲存至本裝置的加密私有儲存空間。不儲存原始附件二進位檔案或廣告獎勵使用權。金鑰遺失或解除安裝應用程式後可能無法還原。</string>
+    <string name="deep_session_update_notice">僅取代已確認的儲存版本。若儲存版本已變更，將拒絕更新。</string>
+    <string name="deep_session_restore_notice">開啟已確認的報告、進度和對話，不啟動新的推論。開始新分析或後續提問仍需有效使用權。</string>
+    <string name="deep_session_delete_notice">永久刪除選取的加密副本？也可明確刪除無法讀取的副本。目前在記憶體中開啟的報告不會被刪除。此操作無法復原。</string>
+    <string name="deep_session_saved">私密工作階段已儲存</string>
+    <string name="deep_session_restored">私密工作階段已還原</string>
+    <string name="deep_session_deleted">已刪除儲存副本</string>
+    <string name="deep_session_failed">私密工作階段操作失敗。請在重試之前檢查已儲存的工作階段。</string>
+    <string name="deep_session_model_mismatch">儲存的模型不符</string>
+    <string name="deep_session_model_notice">請先選擇儲存時使用的模型再還原。不會自動切換模型。</string>
 </resources>

@@ -1475,4 +1475,21 @@
     <string name="deep_resume_checkpoint_retained">已保留原报告和对话。另行保留 %1$d 段已完成摘录供下次继续分析。</string>
     <string name="deep_resume_progress_save">保存额外分析进度（JSON）</string>
     <string name="deep_resume_progress_notice">此文件包含新增的已完成生成笔记及来源范围，不包含原文摘录或可恢复的会话。原报告和对话保持不变。打开文件保存界面可能关闭内存中的工作区，请先保存其他所需报告。</string>
+    <string name="deep_session_open">已保存的分析会话</string>
+    <string name="deep_session_save">保存私密会话</string>
+    <string name="deep_session_update">更新已保存会话</string>
+    <string name="deep_session_restore">恢复已保存会话</string>
+    <string name="deep_session_delete">删除已保存会话</string>
+    <string name="deep_session_choose">选择已保存的会话</string>
+    <string name="deep_session_empty">没有已保存的会话</string>
+    <string name="deep_session_save_notice">将提取文本（小文件可能包含全文）、报告、分析进度及已完成对话保存到本设备的加密私有存储中。不保存原始附件二进制文件或广告奖励使用权。密钥丢失或卸载应用后可能无法恢复。</string>
+    <string name="deep_session_update_notice">仅替换已确认的保存版本。如保存版本已更改，将拒绝更新。</string>
+    <string name="deep_session_restore_notice">打开已确认的报告、进度和对话，不启动新的推理。开始新分析或后续提问仍需有效使用权。</string>
+    <string name="deep_session_delete_notice">永久删除选中的加密副本？也可明确删除无法读取的副本。当前在内存中打开的报告不会被删除。此操作无法撤销。</string>
+    <string name="deep_session_saved">私密会话已保存</string>
+    <string name="deep_session_restored">私密会话已恢复</string>
+    <string name="deep_session_deleted">已删除保存副本</string>
+    <string name="deep_session_failed">私密会话操作失败。请在重试之前检查已保存的会话。</string>
+    <string name="deep_session_model_mismatch">保存的模型不匹配</string>
+    <string name="deep_session_model_notice">请先选择保存时使用的模型再恢复。不会自动切换模型。</string>
 </resources>
