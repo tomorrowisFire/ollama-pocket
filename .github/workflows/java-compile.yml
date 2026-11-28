@@ -385,6 +385,15 @@ jobs:
           cp="/tmp/attachment-tests:/tmp/cloud-stream-tests/json.jar:/tmp/chat-block-tests"
           javac --release 17 -cp "$cp" -d /tmp/attachment-tests app/src/main/java/com/ollamapocket/app/DeepDialogueExport.java tests/DeepDialogueExportTest.java
           java -cp "$cp" com.ollamapocket.app.DeepDialogueExportTest
+      - name: Test private deep-session cipher, atomic store, exact plan and completed dialogue
+        run: |
+          cp="/tmp/attachment-tests:/tmp/cloud-stream-tests/json.jar:/tmp/chat-block-tests"
+          javac --release 17 -cp "$cp" -d /tmp/attachment-tests app/src/main/java/com/ollamapocket/app/DeepSessionCheckpointCipher.java app/src/main/java/com/ollamapocket/app/DeepSessionCheckpointStore.java app/src/main/java/com/ollamapocket/app/DeepSessionPlanCodec.java app/src/main/java/com/ollamapocket/app/DeepSessionPlanBridge.java app/src/main/java/com/ollamapocket/app/DeepSessionPayload.java tests/DeepSessionCheckpointCipherTest.java tests/DeepSessionCheckpointStoreTest.java tests/DeepSessionPlanCodecTest.java tests/DeepSessionPlanBridgeTest.java tests/DeepSessionPayloadTest.java
+          java -cp "$cp" com.ollamapocket.app.DeepSessionCheckpointCipherTest
+          java -cp "$cp" com.ollamapocket.app.DeepSessionCheckpointStoreTest
+          java -cp "$cp" com.ollamapocket.app.DeepSessionPlanCodecTest
+          java -cp "$cp" com.ollamapocket.app.DeepSessionPlanBridgeTest
+          java -cp "$cp" com.ollamapocket.app.DeepSessionPayloadTest
       - name: Test independent strict tool JSON admission
         run: |
           mkdir -p /tmp/tool-json-tests

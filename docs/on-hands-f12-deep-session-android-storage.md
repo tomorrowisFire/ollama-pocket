@@ -1,0 +1,3 @@
+# F12 r015 / AN — private Android storage adapter
+
+Use the application no-backup directory and versioned AndroidKeyStore AES-256/GCM alias. The reviewed-create path can create a dedicated directory and key; read/delete never create a key. Missing key with existing checkpoint data fails closed. No fallback to plaintext, export import, entitlement persistence, original binary storage or automatic inference. Uses existing bounded authenticated envelope and atomic revision-checked store. No UI call site yet; caller must use a background worker and explicit consent, and handle unreadable/key-invalidated data without automatic replacement. Android process death and device Keystore behavior NOT_RUN; Android Java compile required.

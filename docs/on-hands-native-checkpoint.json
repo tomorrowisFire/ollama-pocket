@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r014c-exact-scope-repair",
+  "revision": "F12-file-intake-r015-core-session-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "91b3281564dd9a825773cf3269c7bd3dc25b739a",
+  "priorCandidate": "e4168be3f4d5fe7ed98f124542599bea8b23646f",
   "modules": [
     {
       "stage": "A-text",
@@ -143,7 +143,23 @@
     {
       "stage": "AI-reviewed-progress-export-ui",
       "sha": "f63aa5e17b8eac612735cbaee17e68e6f9d03ee1"
+    },
+    {
+      "stage": "AJ-AK-AL-preserved",
+      "sha": "d3de665e41c5cfe62358e19a809c4146b46f0002"
+    },
+    {
+      "stage": "AM-plan-bridge",
+      "sha": "71a04d03b6242533de631743c4614eb079cb159d"
+    },
+    {
+      "stage": "AN-android-keystore",
+      "sha": "aee862843d1106b76f3dbbfcb3c5832dd92c5b07"
+    },
+    {
+      "stage": "AO-composite-dialogue",
+      "sha": "950fa5e3245673b36602b4981f156225d2fc171c"
     }
   ],
-  "reason": "r014b exact FAST 46196287354 PASS. FULL 46196287298 failed native-build-scope job 141138105179 only because docs/on-hands-f12-r014b-test-repair.md was not in F12_ADDITIONS. Add that exact path without broadening other scope or changing production app. Secure relay passed, cooperative APK skipped; exact FAST/FULL required for r014c. Device/independent review NOT_RUN."
+  "reason": "r014c exact FAST 46197806960 and FULL 46197806938 all six required jobs passed, official promotion verified. Preserve AJ/AK/AL and AM; integrate AN and AO without path overlap, register five host tests and exact scope paths. Core only; no application UI call sites yet. No entitlement or auto inference. Official r014c push CI in progress, candidate detached pending safe validation. Host/Android compile, device and actual independent review NOT_RUN."
 }
