@@ -15,6 +15,17 @@ final class DeepSessionAndroidStorage {
     private static final String ALIAS="onhand.deep.session.v1";
     private static final String DIRECTORY="deep-session-v1";
     private DeepSessionAndroidStorage(){}
+    /** Read-only entry point for listing/review. Does not create the directory or encryption key. */
+    static DeepSessionCheckpointCatalog catalog(Context context)throws IOException{
+        if(context==null)throw new IllegalArgumentException("Checkpoint context");
+        File parent=context.getApplicationContext().getNoBackupFilesDir();
+        File root=new File(parent,DIRECTORY);
+        if(!root.exists())return null;
+        if(!root.isDirectory()||!root.getCanonicalFile().equals(root.getAbsoluteFile())||
+                !root.getCanonicalFile().getParentFile().equals(parent.getCanonicalFile()))
+            throw new IOException("Checkpoint directory unavailable");
+        return new DeepSessionCheckpointCatalog(root);
+    }
     static synchronized DeepSessionCheckpointStore open(Context context,String workspace,
             boolean reviewedCreate)throws Exception{
         if(context==null||workspace==null||!workspace.matches("[a-f0-9]{32}"))
