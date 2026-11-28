@@ -39,7 +39,7 @@ final class DocumentBatchUi {
     private List<DocumentBatchPolicy.Source> sources;
     private DocumentBatchPolicy.Result result,resumeCheckpoint;
     private DocumentBatchReport resumeProgressReport;
-    private Button saveResumeProgress,savePrivateSession;
+    private Button saveResumeProgress,savePrivateSession,restorePrivateSession,deletePrivateSession;
     private String savedSessionId;
     private byte[] savedSessionRevision;
     private DocumentBatchPolicy.Plan analyzed;
@@ -108,6 +108,8 @@ final class DocumentBatchUi {
         saveResumeProgress.setEnabled(idle&&resumeProgressReport!=null&&owner instanceof MainActivity);
         savePrivateSession.setText(savedSessionId==null?R.string.deep_session_save:R.string.deep_session_update);
         savePrivateSession.setEnabled(idle&&result!=null&&analyzed!=null);
+        restorePrivateSession.setEnabled(idle&&sources==null&&result==null);
+        deletePrivateSession.setEnabled(idle);
         followAsk.setEnabled(idle&&hasEvidence);
         boolean hasDialogue=idle&&followSession!=null&&followSession.count()>0;
         followCopy.setEnabled(hasDialogue);
@@ -237,6 +239,24 @@ final class DocumentBatchUi {
     void show(List<Uri> selected){
         if(closed||dialog!=null||busy()||!eligible.getAsBoolean()){toast(R.string.busy);return;}
         if(!startAuthorized.getAsBoolean()){toast(R.string.deep_locked);return;}
+        if(selected==null||selected.isEmpty()){toast(R.string.batch_file_limit);return;}
+        openScreen(selected.size());
+        final List<Uri> immutable=new ArrayList<>(selected);
+        work((lease,screen,main)->load(immutable,lease,screen,main),loaded->{
+            sources=loaded;status.setText(R.string.batch_ready);output.setText(coverage(loaded));progress.setProgress(immutable.size());
+        },error->{
+            sources=null;status.setText(cancelRequested?R.string.batch_stopped:R.string.batch_extract_failed);
+            output.setText(cancelRequested?"":error instanceof SourceFailure?((SourceFailure)error).display:s(errorLabel(error)));
+        });
+    }
+    /** Viewing stored reports is not a new inference request and does not restore a reward grant. */
+    void showSaved(){
+        if(closed||dialog!=null||busy()||!eligible.getAsBoolean()){toast(R.string.busy);return;}
+        openScreen(1);
+        status.setText(R.string.deep_session_choose);
+        enabled();
+    }
+    private void openScreen(int sourceCount){
         LinearLayout panel=column();
         label(panel,s(R.string.batch_notice),false);
         label(panel,s(R.string.model_label)+": "+model,false);
@@ -245,7 +265,7 @@ final class DocumentBatchUi {
         rewardRenew.setEnabled(false);
         status=label(panel,s(R.string.attachment_reading),false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        progress=new ProgressBar(owner,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(selected.size());
+        progress=new ProgressBar(owner,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(sourceCount);
         panel.addView(progress,new LinearLayout.LayoutParams(-1,dp(12)));
         goal=new EditText(owner);goal.setHint(R.string.batch_goal);goal.setText(s(R.string.batch_default_goal));goal.setTextSize(15);
         goal.setMinLines(2);goal.setMaxLines(4);goal.setSaveEnabled(false);goal.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
@@ -264,6 +284,8 @@ final class DocumentBatchUi {
         saveResumeProgress.setVisibility(View.GONE);saveResumeProgress.setEnabled(false);
         savePrivateSession=button(panel,R.string.deep_session_save,this::savePrivateSession);
         savePrivateSession.setEnabled(false);
+        restorePrivateSession=button(panel,R.string.deep_session_restore,()->browsePrivateSessions(false));
+        deletePrivateSession=button(panel,R.string.deep_session_delete,()->browsePrivateSessions(true));
         LinearLayout copyActions=new AdaptiveAnswerActions(owner);panel.addView(copyActions,WorkbenchStyle.row(owner));
         copy=button(copyActions,R.string.batch_copy,()->{
             if(result==null||analyzed==null||busy())return;
@@ -326,13 +348,7 @@ final class DocumentBatchUi {
             if(visible()&&dialog==d&&v.isEnabled()&&busy()&&!cancelRequested){stop();status.setText(R.string.auto_pause_requested);enabled();}
         });
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(visible()&&dialog==d&&v.isEnabled()&&!reward.blocked()&&confirmation==null)start();});
-        final List<Uri> immutable=new ArrayList<>(selected);
-        work((lease,screen,main)->load(immutable,lease,screen,main),loaded->{
-            sources=loaded;status.setText(R.string.batch_ready);output.setText(coverage(loaded));progress.setProgress(immutable.size());
-        },error->{
-            sources=null;status.setText(cancelRequested?R.string.batch_stopped:R.string.batch_extract_failed);
-            output.setText(cancelRequested?"":error instanceof SourceFailure?((SourceFailure)error).display:s(errorLabel(error)));
-        });
+        enabled();
     }
     private static final class SourceFailure extends IOException{
         final String display;
@@ -524,11 +540,131 @@ final class DocumentBatchUi {
             },revision->{
                 if(!eligible.getAsBoolean()||analyzed!=published.plan||result!=published.result)return;
                 savedSessionId=id;savedSessionRevision=revision.clone();
-                status.setText(R.string.deep_session_saved);
+                status.setText(s(R.string.deep_session_saved)+" · "+id);
                 toast(R.string.deep_session_saved);
             },error->{status.setText(R.string.deep_session_failed);toast(R.string.deep_session_failed);});
             if(!launched)status.setText(R.string.deep_session_failed);
         });
+    }
+
+    private boolean privateUiReady(){
+        return visible()&&!busy()&&!reward.blocked()&&eligible.getAsBoolean();
+    }
+    private boolean emptyPrivateWorkspace(){
+        return sources==null&&result==null&&analyzed==null&&followSession==null;
+    }
+    private static final class LoadedPrivateSession {
+        final String id;
+        final byte[] revision;
+        final DeepSessionPayload.Restored value;
+        LoadedPrivateSession(String id,byte[] revision,DeepSessionPayload.Restored value){
+            this.id=id;this.revision=revision.clone();this.value=value;
+        }
+    }
+    private void privateFailure(){
+        status.setText(R.string.deep_session_failed);toast(R.string.deep_session_failed);
+    }
+    private void browsePrivateSessions(boolean discard){
+        if(!privateUiReady()||confirmation!=null||(!discard&&!emptyPrivateWorkspace()))return;
+        status.setText(R.string.deep_session_choose);
+        work((lease,screen,main)->{
+            check();
+            DeepSessionCheckpointCatalog catalog=DeepSessionAndroidStorage.catalog(owner);
+            List<String> ids=catalog==null?java.util.Collections.emptyList():catalog.list();
+            check();return ids;
+        },ids->{
+            if(cancelRequested||!privateUiReady()||(!discard&&!emptyPrivateWorkspace()))return;
+            if(ids.isEmpty()){status.setText(R.string.deep_session_empty);return;}
+            final String[] choices=ids.toArray(new String[0]);
+            AlertDialog chooser=new AlertDialog.Builder(owner)
+                .setTitle(discard?R.string.deep_session_delete:R.string.deep_session_restore)
+                .setItems(choices,(d,w)->{
+                    if(confirmation!=d||!privateUiReady()||w<0||w>=choices.length||
+                            (!discard&&!emptyPrivateWorkspace()))return;
+                    String id=choices[w];
+                    d.dismiss();
+                    if(discard)reviewPrivateDiscard(id);else readPrivateSession(id);
+                }).setNegativeButton(R.string.cancel,null).create();
+            confirmation=chooser;chooser.setOnDismissListener(d->{if(confirmation==chooser)confirmation=null;});
+            chooser.show();secure(chooser);WorkbenchWindow.fitCompact(owner,chooser);
+        },error->privateFailure());
+    }
+    private void readPrivateSession(String id){
+        if(!privateUiReady()||!emptyPrivateWorkspace())return;
+        status.setText(R.string.deep_session_restore);
+        work((lease,screen,main)->{
+            check();
+            DeepSessionCheckpointStore store=DeepSessionAndroidStorage.open(owner,id,false);
+            DeepSessionCheckpointStore.Snapshot saved=store.read();
+            if(saved==null)throw new IOException("Missing checkpoint");
+            byte[] payload=saved.payload();
+            try{
+                DeepSessionPayload.Restored restored=DeepSessionPayload.decode(payload);
+                check();
+                return new LoadedPrivateSession(id,saved.revision(),restored);
+            }finally{java.util.Arrays.fill(payload,(byte)0);}
+        },loaded->{
+            if(cancelRequested||!privateUiReady()||!emptyPrivateWorkspace())return;
+            DocumentBatchReport published=loaded.value.reports.published;
+            String review=s(R.string.model_label)+": "+published.model+"\n"+s(R.string.batch_goal)+": "+published.plan.goal+
+                "\n"+loaded.id;
+            if(!model.equals(published.model)){
+                confirm(R.string.deep_session_model_mismatch,s(R.string.deep_session_model_notice)+"\n\n"+review,()->{});
+                status.setText(R.string.deep_session_model_mismatch);return;
+            }
+            confirm(R.string.deep_session_restore,s(R.string.deep_session_restore_notice)+"\n\n"+review,()->{
+                if(!privateUiReady()||!emptyPrivateWorkspace())return;
+                applyPrivateSession(loaded);
+            });
+        },error->privateFailure());
+    }
+    /** Only a reviewed, authenticated and decoded terminal snapshot can reach this method. */
+    private void applyPrivateSession(LoadedPrivateSession loaded){
+        DocumentBatchReport published=loaded.value.reports.published;
+        DocumentBatchReport extra=loaded.value.reports.progress;
+        if(!model.equals(published.model)||!emptyPrivateWorkspace())return;
+        analyzed=published.plan;sources=analyzed.sources;result=published.result;
+        resumeProgressReport=extra;resumeCheckpoint=extra==null?null:extra.result;
+        followSession=loaded.value.dialogue;
+        reportRequests=published.requests;reportElapsedMillis=published.elapsedMillis;reportStopReason=published.stopReason;
+        reportStatus=result.status==DocumentBatchPolicy.Status.COMPLETED?R.string.batch_completed:
+            result.status==DocumentBatchPolicy.Status.FAILED?(result.contextLimited?R.string.batch_context_limit:R.string.batch_failed):R.string.batch_stopped;
+        if(result.status==DocumentBatchPolicy.Status.STOPPED&&reportStopReason!=null)
+            try{reportStatus=stopLabel(DocumentBatchRunner.Stop.valueOf(reportStopReason));}catch(IllegalArgumentException ignored){}
+        savedSessionId=loaded.id;savedSessionRevision=loaded.revision.clone();
+        goal.setText(analyzed.goal);
+        progress.setMax(analyzed.maxTotal());
+        progress.setProgress(result.status==DocumentBatchPolicy.Status.COMPLETED?progress.getMax():result.notes.size()+result.groupsDone);
+        output.setText(report(analyzed,result));
+        followTranscript.setText(followSession==null?"":followSession.transcript());
+        status.setText(R.string.deep_session_restored);enabled();
+        // No run, resume, follow-up, entitlement or automatic write occurs on restoration.
+    }
+    private void reviewPrivateDiscard(String id){
+        if(!privateUiReady())return;
+        work((lease,screen,main)->{
+            check();
+            DeepSessionCheckpointCatalog catalog=DeepSessionAndroidStorage.catalog(owner);
+            if(catalog==null)throw new IOException("Missing checkpoint directory");
+            DeepSessionCheckpointCatalog.Review review=catalog.inspect(id);
+            check();return review;
+        },review->{
+            if(cancelRequested||!privateUiReady())return;
+            confirm(R.string.deep_session_delete,s(R.string.deep_session_delete_notice)+"\n\n"+review.workspace+
+                " · "+review.bytes+" B",()->{
+                if(!privateUiReady())return;
+                work((lease,screen,main)->{
+                    check();
+                    DeepSessionCheckpointCatalog catalog=DeepSessionAndroidStorage.catalog(owner);
+                    if(catalog==null)throw new IOException("Missing checkpoint directory");
+                    check();catalog.discardReviewed(review);return review.workspace;
+                },removed->{
+                    if(!eligible.getAsBoolean())return;
+                    if(removed.equals(savedSessionId)){savedSessionId=null;savedSessionRevision=null;}
+                    status.setText(R.string.deep_session_deleted);toast(R.string.deep_session_deleted);
+                },error->privateFailure());
+            });
+        },error->privateFailure());
     }
     private void exportResumeProgress(){
         if(!(owner instanceof MainActivity)||!visible()||busy()||reward.blocked()||confirmation!=null||

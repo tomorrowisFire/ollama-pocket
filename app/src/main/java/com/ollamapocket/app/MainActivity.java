@@ -170,7 +170,7 @@ public final class MainActivity extends Activity {
     private AlertDialog artifactExportReview;
     private LinearLayout localChatContent,chatModeBar;
     private ScrollView deepChatContent;
-    private Button normalModeButton,deepModeButton,deepWatchButton,deepAnalyzeButton;
+    private Button normalModeButton,deepModeButton,deepWatchButton,deepAnalyzeButton,deepSavedButton;
     private TextView deepRemainingView;
     private boolean deepMode;
     private PendingDeepBatch pendingDeepBatch;
@@ -1296,6 +1296,9 @@ public final class MainActivity extends Activity {
         deepAnalyzeButton=button(getString(R.string.deep_chat_open),true);
         deepAnalyzeButton.setOnClickListener(v->chooseDocumentBatch(loadedHistoryScope));
         margin(deepAnalyzeButton,panel,0,8);
+        deepSavedButton=button(getString(R.string.deep_session_open),false);
+        deepSavedButton.setOnClickListener(v->openSavedDocumentBatch(loadedHistoryScope));
+        margin(deepSavedButton,panel,0,8);
         deepChatContent.addView(panel,new ScrollView.LayoutParams(-1,-2));
         chatPage.addView(deepChatContent,new LinearLayout.LayoutParams(-1,0,1));
     }
@@ -1337,6 +1340,7 @@ public final class MainActivity extends Activity {
         if(remaining==0&&!loading&&(ads==null||!ads.isEnabled()))
             deepRemainingView.setText(R.string.deep_reward_unavailable);
         deepAnalyzeButton.setEnabled(!busy&&remaining>0);
+        deepSavedButton.setEnabled(!busy);
         if(documentBatch!=null)documentBatch.refreshReward();
     }
     long workspaceRewardRemaining(){return ads==null?0:ads.deepRemaining();}
@@ -4727,6 +4731,19 @@ public final class MainActivity extends Activity {
                 &&scope.equals(loadedHistoryScope)&&model.equals(currentModel)&&knownModels.contains(model),
                 this::deepAuthorized);
         documentBatch.show(picked.files);
+    }
+    private void openSavedDocumentBatch(String scope){
+        if(!foreground||isFinishing()||isDestroyed()||!deepMode||guestOnly||cloudMode||isUiBusy()||activeTab!=0||
+                !ownsLoadedScope()||!scope.equals(loadedHistoryScope))return;
+        final String model=currentModel;
+        if(model.isEmpty()||!knownModels.contains(model)){toast(getString(R.string.need_model));showTab(1);return;}
+        if(voice!=null)voice.cancel();
+        if(documentBatch!=null){documentBatch.pause();documentBatch=null;}
+        documentBatch=new DocumentBatchUi(this,model,AttachmentText.Encoding.UNICODE,
+            ()->foreground&&!guestOnly&&!cloudMode&&deepMode&&!isUiBusy()&&activeTab==0&&ownsLoadedScope()&&
+                scope.equals(loadedHistoryScope)&&model.equals(currentModel)&&knownModels.contains(model),
+            this::deepAuthorized);
+        documentBatch.showSaved();
     }
     private void chooseAttachmentRange(String scope){
         if(isUiBusy()||cloudMode||!ownsLoadedScope()||!scope.equals(loadedHistoryScope))return;
