@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r013-monotonic-resume",
+  "revision": "F12-file-intake-r013a-brand-regression-repair",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "8ef77e1c5a057c9c542a9415030049684d09551f",
+  "priorCandidate": "2d75542ad39af6e4704e12ac244a352f60d605fe",
   "modules": [
     {
       "stage": "A-text",
@@ -137,5 +137,5 @@
       "sha": "a76a9bf4a683d6913ca4dec242ea24882399978b"
     }
   ],
-  "reason": "r011 exact FAST 46178605986 and FULL 46178606013 passed required jobs; fixed-signed update skipped. Official r011 and r012 validation ref updates succeeded. r013 detached pending r012 CI. Same-plan strict completed map prefix progress retained privately after interrupted resume, while published report and dialogue remain unchanged; next explicit resume uses the advanced prefix. No persisted checkpoint, production ads, native/dependency/manifest changes. Tests authored; device/independent review NOT_RUN."
+  "reason": "Exact r013 FAST 46189316935 failed in test_onhand_brand_contract.py line 297: obsolete adjacency assertion between confirm and enabled after resumePrefix helper insertion. Scoped repair verifies actual secure dialog and guarded positive action within confirm itself, no app source change. r013 FULL 46189316936 was in progress at detection. r013a requires exact FAST/FULL, no promotion on r013. r014 candidate 9405db88d61cfeedd38de2d8fa48ac6f20329ba8 detached; preserve its modules and rebase on accepted repair before validation. Device/independent review NOT_RUN."
 }

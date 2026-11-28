@@ -294,7 +294,9 @@ for filename in ("ProjectWorkspaceUi.java","KnowledgeWorkspaceUi.java"):
     assert "secure(d);d.show();secure(d);WorkbenchWindow.fitCompact(owner,d)" in source,filename
     assert "confirmation==x&&!WORK.busy())action.run()" in source,filename
 batch=(src/"DocumentBatchUi.java").read_text()
-assert "d.show();secure(d);WorkbenchWindow.fit(owner,d);\n    }\n    private void enabled()" in batch
+batch_confirm=batch.split("private void confirm(",1)[1].split("private DocumentBatchPolicy.Result resumePrefix()",1)[0]
+assert "d.show();secure(d);WorkbenchWindow.fit(owner,d);" in batch_confirm
+assert "visible()&&dialog==screen&&confirmation==x&&!busy())action.run()" in batch_confirm
 assert "chooser.show();secure(chooser);WorkbenchWindow.fitCompact(owner,chooser)" in batch
 assert "visible()&&dialog==screen&&confirmation==x&&!busy())action.run()" in batch
 assert main.count("WorkbenchWindow.fitCompact(this,d);d.getButton(AlertDialog.BUTTON_POSITIVE)")==2
