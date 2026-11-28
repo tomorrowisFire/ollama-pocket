@@ -231,6 +231,29 @@ final class DocumentBatchPolicy {
             this.groupsDone=groupsDone;this.synthesis=synthesis;this.contextLimited=contextLimited;
         }
     }
+    /** Reconstitute a terminal result only from validated, authenticated private checkpoint data.
+     * This does not dispatch inference or authorize access. The Report constructor must also
+     * validate the original attempt metadata before any restored state can be published. */
+    static Result restoredResult(Plan plan,Status status,List<Note> notes,int groupsDone,
+                                 String synthesis,boolean contextLimited,int reusedNotes){
+        if(plan==null||status==null||notes==null||notes.size()>plan.units.size()||
+            reusedNotes<0||reusedNotes>notes.size()||groupsDone<0||
+            groupsDone>Math.max(1,plan.units.size()-1)||
+            (groupsDone>0&&notes.size()!=plan.units.size())||synthesis==null)
+            throw new IllegalArgumentException("Checkpoint result scope");
+        if(status==Status.COMPLETED){
+            if(notes.size()!=plan.units.size()||contextLimited||!AttachmentText.hasContent(synthesis)||synthesis.length()>FINAL_CHARS)
+                throw new IllegalArgumentException("Checkpoint synthesis");
+        }else if(!synthesis.isEmpty()||(contextLimited&&status!=Status.FAILED))
+            throw new IllegalArgumentException("Checkpoint partial result");
+        for(int i=0;i<notes.size();i++){
+            Note note=notes.get(i);
+            if(note==null||note.unit!=plan.units.get(i)||!AttachmentText.hasContent(note.text)||note.text.length()>NOTE_CHARS||
+                (!AttachmentText.hasContent(note.unit.text)&&!"[Whitespace-only extracted range]".equals(note.text)))
+                throw new IllegalArgumentException("Checkpoint note identity");
+        }
+        return new Result(status,notes,groupsDone,synthesis,contextLimited,reusedNotes);
+    }
     /** A failed replacement must not erase an existing terminal report or its dialogue.
      * First attempts still publish partial terminal results for inspection. */
     static boolean acceptReplacement(Result existing,Result candidate){
