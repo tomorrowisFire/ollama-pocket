@@ -39,7 +39,9 @@ final class DocumentBatchUi {
     private List<DocumentBatchPolicy.Source> sources;
     private DocumentBatchPolicy.Result result,resumeCheckpoint;
     private DocumentBatchReport resumeProgressReport;
-    private Button saveResumeProgress;
+    private Button saveResumeProgress,savePrivateSession;
+    private String savedSessionId;
+    private byte[] savedSessionRevision;
     private DocumentBatchPolicy.Plan analyzed;
     private int reportRequests;
     private long reportElapsedMillis;
@@ -104,6 +106,8 @@ final class DocumentBatchUi {
         resumeBatch.setEnabled(idle&&DocumentBatchPolicy.canResume(analyzed,resumePrefix()));
         saveResumeProgress.setVisibility(resumeProgressReport==null?View.GONE:View.VISIBLE);
         saveResumeProgress.setEnabled(idle&&resumeProgressReport!=null&&owner instanceof MainActivity);
+        savePrivateSession.setText(savedSessionId==null?R.string.deep_session_save:R.string.deep_session_update);
+        savePrivateSession.setEnabled(idle&&result!=null&&analyzed!=null);
         followAsk.setEnabled(idle&&hasEvidence);
         boolean hasDialogue=idle&&followSession!=null&&followSession.count()>0;
         followCopy.setEnabled(hasDialogue);
@@ -213,7 +217,7 @@ final class DocumentBatchUi {
         AlertDialog c=confirmation;confirmation=null;if(c!=null)c.dismiss();
         AlertDialog d=dialog;dialog=null;if(d!=null)d.dismiss();
         sources=null;result=null;resumeCheckpoint=null;analyzed=null;followSession=null;
-        resumeProgressReport=null;
+        resumeProgressReport=null;savedSessionId=null;savedSessionRevision=null;
         if(followTranscript!=null)followTranscript.setText("");
     }
     private void stop(){
@@ -258,6 +262,8 @@ final class DocumentBatchUi {
         resumeBatch.setEnabled(false);
         saveResumeProgress=button(panel,R.string.deep_resume_progress_save,this::exportResumeProgress);
         saveResumeProgress.setVisibility(View.GONE);saveResumeProgress.setEnabled(false);
+        savePrivateSession=button(panel,R.string.deep_session_save,this::savePrivateSession);
+        savePrivateSession.setEnabled(false);
         LinearLayout copyActions=new AdaptiveAnswerActions(owner);panel.addView(copyActions,WorkbenchStyle.row(owner));
         copy=button(copyActions,R.string.batch_copy,()->{
             if(result==null||analyzed==null||busy())return;
@@ -467,6 +473,62 @@ final class DocumentBatchUi {
     }
     private DocumentBatchReport snapshot(){
         return new DocumentBatchReport(analyzed,result,model,reportStopReason,reportRequests,reportElapsedMillis);
+    }
+
+    /** A dialogue is bound to its exact immutable report, not a newly allocated equivalent report. */
+    private DocumentBatchReport privatePublishedReport(){
+        DocumentBatchReport current=snapshot();
+        if(followSession==null)return current;
+        DocumentBatchReport bound=followSession.report;
+        if(bound.plan!=current.plan||bound.result!=current.result||!bound.model.equals(current.model)||
+                !java.util.Objects.equals(bound.stopReason,current.stopReason)||bound.requests!=current.requests||
+                bound.elapsedMillis!=current.elapsedMillis)
+            throw new IllegalArgumentException("Private dialogue report mismatch");
+        return bound;
+    }
+    private void savePrivateSession(){
+        if(!visible()||busy()||reward.blocked()||confirmation!=null||!eligible.getAsBoolean()||
+                result==null||analyzed==null)return;
+        final DocumentBatchReport published;
+        try{published=privatePublishedReport();}
+        catch(RuntimeException invalid){toast(R.string.deep_session_failed);return;}
+        final DocumentBatchReport extra=resumeProgressReport;
+        final DeepFollowUpPolicy.Session session=followSession;
+        final long turns=session==null?0:session.count();
+        final String previousId=savedSessionId;
+        final byte[] previousRevision=savedSessionRevision;
+        if((previousId==null)!=(previousRevision==null)){toast(R.string.deep_session_failed);return;}
+        final String id=previousId==null?java.util.UUID.randomUUID().toString().replace("-",""):previousId;
+        final byte[] expected=previousRevision==null?null:previousRevision.clone();
+        final int title=previousId==null?R.string.deep_session_save:R.string.deep_session_update;
+        confirm(title,s(R.string.deep_session_save_notice)+(previousId==null?"":"\n\n"+s(R.string.deep_session_update_notice)),()->{
+            if(!visible()||busy()||reward.blocked()||!eligible.getAsBoolean()||
+                    analyzed!=published.plan||result!=published.result||resumeProgressReport!=extra||
+                    followSession!=session||(session!=null&&session.count()!=turns)||
+                    !java.util.Objects.equals(savedSessionId,previousId)||savedSessionRevision!=previousRevision)return;
+            status.setText(title);
+            boolean launched=work((lease,screen,main)->{
+                check();
+                byte[] payload=DeepSessionPayload.encode(published,extra,session);
+                try{
+                    check();
+                    if(expected==null){
+                        DeepSessionCheckpointCatalog catalog=DeepSessionAndroidStorage.catalog(owner);
+                        if(catalog!=null&&catalog.list().size()>=DeepSessionCheckpointCatalog.MAX_ENTRIES)
+                            throw new IOException("Private session limit");
+                    }
+                    DeepSessionCheckpointStore store=DeepSessionAndroidStorage.open(owner,id,expected==null);
+                    check();
+                    return store.write(expected,payload);
+                }finally{java.util.Arrays.fill(payload,(byte)0);}
+            },revision->{
+                if(!eligible.getAsBoolean()||analyzed!=published.plan||result!=published.result)return;
+                savedSessionId=id;savedSessionRevision=revision.clone();
+                status.setText(R.string.deep_session_saved);
+                toast(R.string.deep_session_saved);
+            },error->{status.setText(R.string.deep_session_failed);toast(R.string.deep_session_failed);});
+            if(!launched)status.setText(R.string.deep_session_failed);
+        });
     }
     private void exportResumeProgress(){
         if(!(owner instanceof MainActivity)||!visible()||busy()||reward.blocked()||confirmation!=null||

@@ -1,0 +1,5 @@
+# F12 r016 / AQ — explicitly reviewed private session save
+
+Parent r015 6598ac84380adfca8e705de46a9133df30f3f3a8. A/B/C simulated scope: retain published report and private advanced prefix plus exact completed dialogue; use the dialogue's original report object after checking result, plan, model and metrics. Explicit secure confirmation discloses extracted text (possibly complete text of small files), on-device encryption and replacement; create random workspace only after reviewed action, update only expected revision, no silent overwrite. Existing work lease runs encoding and storage off UI thread; check cancellation before writing, zero payload byte copy, never persist access grant, original attachment binary or active inference. Closed/scope-changed dialog never receives stale success. A failure may be commit-uncertain; review saved sessions before retrying. No automatic save, restore, deletion or new analysis.
+
+Source module only; depends on AR restore/delete and five-locale strings before activation. No live ref update, host/Android compile and device review NOT_RUN.
