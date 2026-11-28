@@ -1473,4 +1473,6 @@
     <string name="deep_resume_notice">Reuse %1$d completed excerpts from the previous goal. Reduction and synthesis are regenerated. Failed or stopped resume retains the previous report and dialogue.</string>
     <string name="deep_resume_metrics">Reused excerpts: %1$d. Request count and elapsed time above refer to this resume attempt only.</string>
     <string name="deep_resume_checkpoint_retained">Previous report and dialogue retained. %1$d completed excerpts are held separately for the next resume.</string>
+    <string name="deep_resume_progress_save">Save additional analysis progress (JSON)</string>
+    <string name="deep_resume_progress_notice">This file contains additional completed generated notes and source ranges, not the original source excerpts or a restorable session. The published report and its dialogue are unchanged. Opening the document picker may close this in-memory workspace; save any other required reports first.</string>
 </resources>

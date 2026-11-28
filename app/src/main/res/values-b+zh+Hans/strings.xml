@@ -1473,4 +1473,6 @@
     <string name="deep_resume_notice">复用上次目标已完成的 %1$d 个摘录。重新生成中间摘要和最终分析。失败或停止时保留原报告和对话。</string>
     <string name="deep_resume_metrics">复用摘录：%1$d 个。上述请求次数和耗时仅对应本次继续分析。</string>
     <string name="deep_resume_checkpoint_retained">已保留原报告和对话。另行保留 %1$d 段已完成摘录供下次继续分析。</string>
+    <string name="deep_resume_progress_save">保存额外分析进度（JSON）</string>
+    <string name="deep_resume_progress_notice">此文件包含新增的已完成生成笔记及来源范围，不包含原文摘录或可恢复的会话。原报告和对话保持不变。打开文件保存界面可能关闭内存中的工作区，请先保存其他所需报告。</string>
 </resources>

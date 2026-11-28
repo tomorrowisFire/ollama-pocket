@@ -140,7 +140,9 @@ assert "active.run(plan,update)" in deep_batch and "active.resume(plan,previous,
 assert "resumePrefix()!=previous||analyzed!=plan||!DocumentBatchPolicy.canResume(plan,previous)" in deep_batch
 assert "resumeBatch.setEnabled(idle&&DocumentBatchPolicy.canResume(analyzed,resumePrefix()))" in deep_batch
 assert "DocumentBatchPolicy.advanceResumePrefix(plan,previous,finished)" in deep_batch
-assert "if(advanced!=previous)resumeCheckpoint=advanced;" in deep_batch
+assert "if(advanced!=previous){resumeCheckpoint=advanced;resumeProgressReport=terminalReport;}" in deep_batch
+assert "reviewed.progressJson(snapshot())" in deep_batch
+assert "resumeCheckpoint=null;resumeProgressReport=null;" in deep_batch
 assert "sources=null;result=null;resumeCheckpoint=null;analyzed=null;followSession=null;" in deep_batch
 assert "DocumentBatchPolicy.acceptReplacement(result,finished)" in deep_batch
 assert "new DocumentBatchReport(plan,finished,model,terminalReason" in deep_batch

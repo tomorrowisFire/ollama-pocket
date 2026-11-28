@@ -38,6 +38,8 @@ final class DocumentBatchUi {
     private AlertDialog dialog,confirmation;
     private List<DocumentBatchPolicy.Source> sources;
     private DocumentBatchPolicy.Result result,resumeCheckpoint;
+    private DocumentBatchReport resumeProgressReport;
+    private Button saveResumeProgress;
     private DocumentBatchPolicy.Plan analyzed;
     private int reportRequests;
     private long reportElapsedMillis;
@@ -100,6 +102,8 @@ final class DocumentBatchUi {
         if(result!=null)for(DocumentBatchPolicy.Note note:result.notes)
             if(AttachmentText.hasContent(note.unit.text)){hasEvidence=true;break;}
         resumeBatch.setEnabled(idle&&DocumentBatchPolicy.canResume(analyzed,resumePrefix()));
+        saveResumeProgress.setVisibility(resumeProgressReport==null?View.GONE:View.VISIBLE);
+        saveResumeProgress.setEnabled(idle&&resumeProgressReport!=null&&owner instanceof MainActivity);
         followAsk.setEnabled(idle&&hasEvidence);
         boolean hasDialogue=idle&&followSession!=null&&followSession.count()>0;
         followCopy.setEnabled(hasDialogue);
@@ -209,6 +213,7 @@ final class DocumentBatchUi {
         AlertDialog c=confirmation;confirmation=null;if(c!=null)c.dismiss();
         AlertDialog d=dialog;dialog=null;if(d!=null)d.dismiss();
         sources=null;result=null;resumeCheckpoint=null;analyzed=null;followSession=null;
+        resumeProgressReport=null;
         if(followTranscript!=null)followTranscript.setText("");
     }
     private void stop(){
@@ -251,6 +256,8 @@ final class DocumentBatchUi {
         inspect=button(inspectionActions,R.string.batch_inspect_excerpt,this::inspectCompleted);
         resumeBatch=button(panel,R.string.deep_resume_batch,()->start(true));
         resumeBatch.setEnabled(false);
+        saveResumeProgress=button(panel,R.string.deep_resume_progress_save,this::exportResumeProgress);
+        saveResumeProgress.setVisibility(View.GONE);saveResumeProgress.setEnabled(false);
         LinearLayout copyActions=new AdaptiveAnswerActions(owner);panel.addView(copyActions,WorkbenchStyle.row(owner));
         copy=button(copyActions,R.string.batch_copy,()->{
             if(result==null||analyzed==null||busy())return;
@@ -460,6 +467,25 @@ final class DocumentBatchUi {
     }
     private DocumentBatchReport snapshot(){
         return new DocumentBatchReport(analyzed,result,model,reportStopReason,reportRequests,reportElapsedMillis);
+    }
+    private void exportResumeProgress(){
+        if(!(owner instanceof MainActivity)||!visible()||busy()||reward.blocked()||confirmation!=null||
+                !eligible.getAsBoolean()||resumeProgressReport==null||resumeCheckpoint==null||result==null)return;
+        final DocumentBatchReport reviewed=resumeProgressReport;
+        final DocumentBatchPolicy.Result published=result;
+        final DocumentBatchPolicy.Plan plan=analyzed;
+        final ArtifactFileExport payload;
+        try{payload=ArtifactFileExport.prepare(ArtifactFileExport.Format.REPORT_JSON,reviewed.progressJson(snapshot()));}
+        catch(Exception invalid){toast(R.string.artifact_file_export_invalid);return;}
+        // The usual document picker may close the in-memory workspace. Review that
+        // consequence before exporting; the file is a partial report, not recovery state.
+        confirm(R.string.deep_resume_progress_save,s(R.string.deep_resume_progress_notice),()->{
+            if(!visible()||busy()||reward.blocked()||!eligible.getAsBoolean()||resumeProgressReport!=reviewed||
+                    result!=published||analyzed!=plan)return;
+            ((MainActivity)owner).requestWorkspaceArtifactExport(payload,
+                ()->visible()&&!busy()&&!reward.blocked()&&resumeProgressReport==reviewed&&
+                    result==published&&analyzed==plan&&eligible.getAsBoolean(),false);
+        });
     }
     private void exportReportFile(boolean json){
         if(!(owner instanceof MainActivity)||!visible()||busy()||confirmation!=null||!eligible.getAsBoolean()||result==null||analyzed==null)return;
@@ -692,16 +718,17 @@ final class DocumentBatchUi {
                 String terminalReason=finished.status==DocumentBatchPolicy.Status.STOPPED?
                     (active.reason()==DocumentBatchRunner.Stop.NONE?"UNKNOWN":active.reason().name()):null;
                 // Validate terminal metadata before saving even a private resume prefix.
-                try{new DocumentBatchReport(plan,finished,model,terminalReason,active.requests(),active.elapsedMillis());}
+                final DocumentBatchReport terminalReport;
+                try{terminalReport=new DocumentBatchReport(plan,finished,model,terminalReason,active.requests(),active.elapsedMillis());}
                 catch(IllegalArgumentException invalid){restorePreviousReport(R.string.batch_failed);return;}
                 if(result!=null&&(cancelRequested||!DocumentBatchPolicy.acceptReplacement(result,finished))){
                     if(resume&&analyzed==plan&&resumePrefix()==previous){
                         DocumentBatchPolicy.Result advanced=DocumentBatchPolicy.advanceResumePrefix(plan,previous,finished);
-                        if(advanced!=previous)resumeCheckpoint=advanced;
+                        if(advanced!=previous){resumeCheckpoint=advanced;resumeProgressReport=terminalReport;}
                     }
                     restorePreviousReport(cancelRequested?R.string.batch_stopped:terminalStatus);return;
                 }
-                resumeCheckpoint=null;
+                resumeCheckpoint=null;resumeProgressReport=null;
                 followSession=null;followTranscript.setText("");
                 analyzed=plan;result=finished;reportRequests=active.requests();reportElapsedMillis=active.elapsedMillis();
                 reportStopReason=terminalReason;reportStatus=terminalStatus;

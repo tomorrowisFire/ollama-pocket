@@ -7,6 +7,10 @@ public final class DocumentBatchReportTest {
     private static int n;
     private static void ok(boolean value){if(!value)throw new AssertionError("check "+n);n++;}
     private static void rejects(Runnable r){boolean failed=false;try{r.run();}catch(IllegalArgumentException e){failed=true;}ok(failed);}
+    private static void rejectProgress(DocumentBatchReport advanced,DocumentBatchReport published)throws Exception{
+        try{advanced.progressJson(published);throw new AssertionError("Invalid progress export");}
+        catch(IllegalArgumentException expected){n++;}
+    }
     public static void main(String[] args)throws Exception{
         String source="ORIGINAL-PRIVATE-MARKER"+"a".repeat(1400);
         DocumentBatchPolicy.Source text=new DocumentBatchPolicy.Source("quote\".txt",source,DocumentBatchPolicy.Kind.TEXT,true,0,0,0);
@@ -154,6 +158,28 @@ public final class DocumentBatchReportTest {
         rejects(()->new DocumentBatchReport(plan,resumed,"model:test",null,5,30));
         rejects(()->new DocumentBatchReport(plan,resumed,"model:test",null,3,30));
         ok(!j.has("reused_completed_excerpts"));
+        var advanced=new DocumentBatchPolicy.Result(DocumentBatchPolicy.Status.STOPPED,
+            full.notes.subList(0,2),0,"",false,1);
+        var progress=new DocumentBatchReport(plan,advanced,"model:test","USER",1,42);
+        String original=partial.json();
+        JSONObject progressJson=new JSONObject(progress.progressJson(partial));
+        ok(progressJson.getString("kind").equals("ONHAND_PARTIAL_RESUME_PROGRESS_REPORT"));
+        ok(progressJson.getInt("published_completed_excerpts")==1&&progressJson.getInt("additional_completed_excerpts")==1);
+        ok(progressJson.getInt("completed_excerpts")==2&&progressJson.getInt("local_chat_request_attempts")==1);
+        ok(progressJson.isNull("synthesis")&&!progressJson.getBoolean("restorable_checkpoint"));
+        ok(!progressJson.getBoolean("raw_source_excerpts_included")&&!progress.progressJson(partial).contains("ORIGINAL-PRIVATE-MARKER"));
+        byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest(original.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        ok(progressJson.getString("published_report_sha256_utf8").equals(java.util.HexFormat.of().formatHex(hash)));
+        ok(partial.json().equals(original)&&partial.completed.size()==1);
+        rejectProgress(partial,partial);rejectProgress(progress,report);rejectProgress(report,partial);
+        rejectProgress(progress,new DocumentBatchReport(plan,stopped,"different","USER",1,0));
+        var replaced=new DocumentBatchPolicy.Note(first.unit,"regenerated");
+        var unrelated=new DocumentBatchReport(plan,new DocumentBatchPolicy.Result(DocumentBatchPolicy.Status.STOPPED,
+            List.of(replaced),0,""),"model:test","USER",1,0);
+        rejectProgress(progress,unrelated);
+        var later=new DocumentBatchPolicy.Result(DocumentBatchPolicy.Status.FAILED,full.notes,0,"",false,2);
+        var laterReport=new DocumentBatchReport(plan,later,"model:test",null,1,43);
+        ok(new JSONObject(laterReport.progressJson(partial)).getInt("additional_completed_excerpts")==2);
         System.out.println("PASS: "+n+" document report snapshot, citation lookup and JSON assertions");
     }
 }

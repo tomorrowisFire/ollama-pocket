@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r013a-brand-regression-repair",
+  "revision": "F12-file-intake-r014a-progress-report-export",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "2d75542ad39af6e4704e12ac244a352f60d605fe",
+  "priorCandidate": "b94a09fbc87d719c4975d1c973fe01e7f06a57a4",
   "modules": [
     {
       "stage": "A-text",
@@ -135,7 +135,15 @@
     {
       "stage": "AG-separated-resume-checkpoint",
       "sha": "a76a9bf4a683d6913ca4dec242ea24882399978b"
+    },
+    {
+      "stage": "AH-partial-resume-progress-export",
+      "sha": "c63b9cb2e98aadd52d4d05ac6c343b4ddf57489b"
+    },
+    {
+      "stage": "AI-reviewed-progress-export-ui",
+      "sha": "f63aa5e17b8eac612735cbaee17e68e6f9d03ee1"
     }
   ],
-  "reason": "Exact r013 FAST 46189316935 failed in test_onhand_brand_contract.py line 297: obsolete adjacency assertion between confirm and enabled after resumePrefix helper insertion. Scoped repair verifies actual secure dialog and guarded positive action within confirm itself, no app source change. r013 FULL 46189316936 was in progress at detection. r013a requires exact FAST/FULL, no promotion on r013. r014 candidate 9405db88d61cfeedd38de2d8fa48ac6f20329ba8 detached; preserve its modules and rebase on accepted repair before validation. Device/independent review NOT_RUN."
+  "reason": "r012 official accepted. r013 FAST 46189316935 failed at obsolete secure-confirm adjacency assertion; r013a b94a09fbc87d719c4975d1c973fe01e7f06a57a4 repairs that assertion while retaining actual guard checks. r014a detached on r013a, incorporates both previously prepared r014 modules without losing scoped repair. Await r013 FULL completion then exact r013a FAST/FULL before official promotion and r014a validation. No persistence/native/production changes. Device/independent review NOT_RUN."
 }

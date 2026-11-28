@@ -79,6 +79,32 @@ final class DocumentBatchReport {
         if(json==null||json.length()>MAX_JSON_CHARS)throw new IllegalArgumentException("Report limit");
         return json;
     }
+    /** Explicit export of privately advanced map notes, never a restorable session.
+     * The published report remains immutable and its dialogue retains its original identity. */
+    String progressJson(DocumentBatchReport published)throws Exception{
+        if(published==null||published.plan!=plan||!model.equals(published.model)||
+                !DocumentBatchPolicy.canResume(plan,published.result)||
+                !DocumentBatchPolicy.canResume(plan,result)||
+                result.reusedNotes<published.completed.size()||
+                completed.size()<=published.completed.size())
+            throw new IllegalArgumentException("Not an advanced partial report");
+        for(int i=0;i<published.completed.size();i++)
+            if(completed.get(i)!=published.completed.get(i))
+                throw new IllegalArgumentException("Different published prefix");
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256")
+            .digest(published.json().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder hex=new StringBuilder(64);
+        for(byte b:digest){int n=b&255;hex.append(Character.forDigit(n>>>4,16)).append(Character.forDigit(n&15,16));}
+        JSONObject root=new JSONObject(json());
+        root.put("kind","ONHAND_PARTIAL_RESUME_PROGRESS_REPORT")
+            .put("published_report_sha256_utf8",hex.toString())
+            .put("published_completed_excerpts",published.completed.size())
+            .put("additional_completed_excerpts",completed.size()-published.completed.size())
+            .put("raw_source_excerpts_included",false)
+            .put("restorable_checkpoint",false)
+            .put("request_and_elapsed_scope","LATEST_RESUME_ATTEMPT_ONLY");
+        return boundedJson(root.toString(2));
+    }
     String json()throws Exception{
         JSONArray sources=new JSONArray(),notes=new JSONArray();
         for(int i=0;i<plan.sources.size();i++){
