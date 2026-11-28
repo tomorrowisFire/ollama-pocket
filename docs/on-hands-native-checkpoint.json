@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r014b-progress-report-test-repair",
+  "revision": "F12-file-intake-r014c-exact-scope-repair",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "73ca4007190db217bb1e8995238983e894ed7ad0",
+  "priorCandidate": "91b3281564dd9a825773cf3269c7bd3dc25b739a",
   "modules": [
     {
       "stage": "A-text",
@@ -145,5 +145,5 @@
       "sha": "f63aa5e17b8eac612735cbaee17e68e6f9d03ee1"
     }
   ],
-  "reason": "r013a officially accepted after exact FAST 46193394305 and FULL 46193394332. r014a exact FAST 46194521825 compile failed in DocumentBatchReportTest at lines 161 and 180 because the six-argument Result constructor is private. Repair fixtures by actual resume with deterministic interruption and reduction failure, assert reused note identity and exact dispatched attempts. No production source or guard change. r014a FULL 46194521833 was in progress when detected; repair detached pending safe validation. New exact FAST/FULL required. Device/independent review NOT_RUN."
+  "reason": "r014b exact FAST 46196287354 PASS. FULL 46196287298 failed native-build-scope job 141138105179 only because docs/on-hands-f12-r014b-test-repair.md was not in F12_ADDITIONS. Add that exact path without broadening other scope or changing production app. Secure relay passed, cooperative APK skipped; exact FAST/FULL required for r014c. Device/independent review NOT_RUN."
 }

@@ -131,6 +131,7 @@ F12_MODIFIABLE = frozenset([
 ])
 F12_ADDITIONS = frozenset([
   "docs/on-hands-f12-r014-integration.md",
+  "docs/on-hands-f12-r014b-test-repair.md",
   "docs/on-hands-f12-r013-integration.md",
   "docs/on-hands-f12-r012-integration.md",
   "docs/on-hands-f12-input-budget-hardening.md",
