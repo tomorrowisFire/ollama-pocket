@@ -37,7 +37,7 @@ final class DocumentBatchUi {
     private volatile boolean closed,cancelRequested;
     private AlertDialog dialog,confirmation;
     private List<DocumentBatchPolicy.Source> sources;
-    private DocumentBatchPolicy.Result result;
+    private DocumentBatchPolicy.Result result,resumeCheckpoint;
     private DocumentBatchPolicy.Plan analyzed;
     private int reportRequests;
     private long reportElapsedMillis;
@@ -83,6 +83,9 @@ final class DocumentBatchUi {
             .setPositiveButton(R.string.ok,(x,w)->{if(visible()&&dialog==screen&&confirmation==x&&!busy())action.run();}).create();
         confirmation=d;d.setOnDismissListener(x->{if(confirmation==d)confirmation=null;});d.show();secure(d);WorkbenchWindow.fit(owner,d);
     }
+    private DocumentBatchPolicy.Result resumePrefix(){
+        return resumeCheckpoint!=null?resumeCheckpoint:result;
+    }
     private void enabled(){
         if(!visible())return;
         boolean idle=!busy()&&!reward.blocked();
@@ -96,7 +99,7 @@ final class DocumentBatchUi {
         boolean hasEvidence=false;
         if(result!=null)for(DocumentBatchPolicy.Note note:result.notes)
             if(AttachmentText.hasContent(note.unit.text)){hasEvidence=true;break;}
-        resumeBatch.setEnabled(idle&&DocumentBatchPolicy.canResume(analyzed,result));
+        resumeBatch.setEnabled(idle&&DocumentBatchPolicy.canResume(analyzed,resumePrefix()));
         followAsk.setEnabled(idle&&hasEvidence);
         boolean hasDialogue=idle&&followSession!=null&&followSession.count()>0;
         followCopy.setEnabled(hasDialogue);
@@ -205,7 +208,7 @@ final class DocumentBatchUi {
         if(reportWorkspace!=null){reportWorkspace.pause();reportWorkspace=null;}
         AlertDialog c=confirmation;confirmation=null;if(c!=null)c.dismiss();
         AlertDialog d=dialog;dialog=null;if(d!=null)d.dismiss();
-        sources=null;result=null;analyzed=null;followSession=null;
+        sources=null;result=null;resumeCheckpoint=null;analyzed=null;followSession=null;
         if(followTranscript!=null)followTranscript.setText("");
     }
     private void stop(){
@@ -653,7 +656,7 @@ final class DocumentBatchUi {
     private void start(boolean resume){
         if(!visible()||busy()||reward.blocked()||sources==null||!eligible.getAsBoolean())return;
         if(!startAuthorized.getAsBoolean()){toast(R.string.deep_locked);return;}
-        final DocumentBatchPolicy.Result previous=resume?result:null;
+        final DocumentBatchPolicy.Result previous=resume?resumePrefix():null;
         final DocumentBatchPolicy.Plan plan;
         if(resume){
             if(!DocumentBatchPolicy.canResume(analyzed,previous))return;
@@ -667,7 +670,7 @@ final class DocumentBatchUi {
                 (resume?"\n\n"+owner.getString(R.string.deep_resume_notice,previous.notes.size()):"")+
                 "\n\n"+coverage(plan.sources)+"\n\n"+plannedCoverage(plan)+"\n\n"+s(R.string.batch_goal)+": "+reviewed,()->{
             if(busy()||reward.blocked()||!eligible.getAsBoolean())return;
-            if(resume?(result!=previous||analyzed!=plan||!DocumentBatchPolicy.canResume(plan,previous)):
+            if(resume?(resumePrefix()!=previous||analyzed!=plan||!DocumentBatchPolicy.canResume(plan,previous)):
                     !reviewed.equals(goal.getText().toString()))return;
             if(!startAuthorized.getAsBoolean()){toast(R.string.deep_locked);return;}
             if(!OllamaForegroundService.isRunning()){toast(R.string.test_need_server);return;}
@@ -688,12 +691,17 @@ final class DocumentBatchUi {
                     finished.contextLimited?R.string.batch_context_limit:R.string.batch_failed;
                 String terminalReason=finished.status==DocumentBatchPolicy.Status.STOPPED?
                     (active.reason()==DocumentBatchRunner.Stop.NONE?"UNKNOWN":active.reason().name()):null;
-                if(result!=null&&(cancelRequested||!DocumentBatchPolicy.acceptReplacement(result,finished))){
-                    restorePreviousReport(cancelRequested?R.string.batch_stopped:terminalStatus);return;
-                }
-                // Validate the complete replacement snapshot before any existing state is discarded.
+                // Validate terminal metadata before saving even a private resume prefix.
                 try{new DocumentBatchReport(plan,finished,model,terminalReason,active.requests(),active.elapsedMillis());}
                 catch(IllegalArgumentException invalid){restorePreviousReport(R.string.batch_failed);return;}
+                if(result!=null&&(cancelRequested||!DocumentBatchPolicy.acceptReplacement(result,finished))){
+                    if(resume&&analyzed==plan&&resumePrefix()==previous){
+                        DocumentBatchPolicy.Result advanced=DocumentBatchPolicy.advanceResumePrefix(plan,previous,finished);
+                        if(advanced!=previous)resumeCheckpoint=advanced;
+                    }
+                    restorePreviousReport(cancelRequested?R.string.batch_stopped:terminalStatus);return;
+                }
+                resumeCheckpoint=null;
                 followSession=null;followTranscript.setText("");
                 analyzed=plan;result=finished;reportRequests=active.requests();reportElapsedMillis=active.elapsedMillis();
                 reportStopReason=terminalReason;reportStatus=terminalStatus;
@@ -709,7 +717,9 @@ final class DocumentBatchUi {
     private void restorePreviousReport(int terminalStatus){
         progress.setProgress(0);
         if(result==null||analyzed==null){status.setText(terminalStatus);return;}
-        status.setText(R.string.deep_previous_report_retained);
+        if(resumeCheckpoint!=null)
+            status.setText(owner.getString(R.string.deep_resume_checkpoint_retained,resumeCheckpoint.notes.size()));
+        else status.setText(R.string.deep_previous_report_retained);
         progress.setMax(analyzed.maxTotal());
         progress.setProgress(result.status==DocumentBatchPolicy.Status.COMPLETED?progress.getMax():
                 result.notes.size()+result.groupsDone);

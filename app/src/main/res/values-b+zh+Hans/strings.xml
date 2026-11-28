@@ -1472,4 +1472,5 @@
     <string name="deep_resume_batch">继续上次分析</string>
     <string name="deep_resume_notice">复用上次目标已完成的 %1$d 个摘录。重新生成中间摘要和最终分析。失败或停止时保留原报告和对话。</string>
     <string name="deep_resume_metrics">复用摘录：%1$d 个。上述请求次数和耗时仅对应本次继续分析。</string>
+    <string name="deep_resume_checkpoint_retained">已保留原报告和对话。另行保留 %1$d 段已完成摘录供下次继续分析。</string>
 </resources>

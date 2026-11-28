@@ -1472,4 +1472,5 @@
     <string name="deep_resume_batch">Resume previous analysis</string>
     <string name="deep_resume_notice">Reuse %1$d completed excerpts from the previous goal. Reduction and synthesis are regenerated. Failed or stopped resume retains the previous report and dialogue.</string>
     <string name="deep_resume_metrics">Reused excerpts: %1$d. Request count and elapsed time above refer to this resume attempt only.</string>
+    <string name="deep_resume_checkpoint_retained">Previous report and dialogue retained. %1$d completed excerpts are held separately for the next resume.</string>
 </resources>

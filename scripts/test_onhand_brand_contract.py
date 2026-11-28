@@ -137,8 +137,11 @@ assert "if(deepMode||normalAttachmentPresent())" in main
 deep_batch=(src/"DocumentBatchUi.java").read_text()
 assert deep_batch.count("if(!startAuthorized.getAsBoolean()){toast(R.string.deep_locked);return;}")==3
 assert "active.run(plan,update)" in deep_batch and "active.resume(plan,previous,update)" in deep_batch
-assert "result!=previous||analyzed!=plan||!DocumentBatchPolicy.canResume(plan,previous)" in deep_batch
-assert "resumeBatch.setEnabled(idle&&DocumentBatchPolicy.canResume(analyzed,result))" in deep_batch
+assert "resumePrefix()!=previous||analyzed!=plan||!DocumentBatchPolicy.canResume(plan,previous)" in deep_batch
+assert "resumeBatch.setEnabled(idle&&DocumentBatchPolicy.canResume(analyzed,resumePrefix()))" in deep_batch
+assert "DocumentBatchPolicy.advanceResumePrefix(plan,previous,finished)" in deep_batch
+assert "if(advanced!=previous)resumeCheckpoint=advanced;" in deep_batch
+assert "sources=null;result=null;resumeCheckpoint=null;analyzed=null;followSession=null;" in deep_batch
 assert "DocumentBatchPolicy.acceptReplacement(result,finished)" in deep_batch
 assert "new DocumentBatchReport(plan,finished,model,terminalReason" in deep_batch
 assert "restorePreviousReport(" in deep_batch

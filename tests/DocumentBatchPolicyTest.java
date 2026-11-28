@@ -280,6 +280,27 @@ public final class DocumentBatchPolicyTest {
         ok(summaryRetry.status==DocumentBatchPolicy.Status.COMPLETED&&summaryRetry.reusedNotes==12&&calls.get()==4);
         var stoppedRetry=DocumentBatchPolicy.resume(max,failed,(prompt,chars,tokens)->{throw new AssertionError("Unexpected request");},()->true,x->{});
         ok(stoppedRetry.status==DocumentBatchPolicy.Status.STOPPED&&stoppedRetry.notes.equals(failed.notes)&&stoppedRetry.reusedNotes==3);
+        // Repeated interruptions retain strictly increasing completed map prefixes.
+        calls.set(0);
+        var more=DocumentBatchPolicy.resume(max,failed,(prompt,chars,tokens)->{
+            if(calls.incrementAndGet()==3)throw new java.io.IOException("interrupted");
+            return "new note";
+        },()->false,x->{});
+        ok(more.status==DocumentBatchPolicy.Status.FAILED&&more.notes.size()==5&&more.reusedNotes==3);
+        var retained=DocumentBatchPolicy.advanceResumePrefix(max,failed,more);
+        ok(retained==more&&failed.notes.size()==3);
+        ok(DocumentBatchPolicy.advanceResumePrefix(max,failed,stoppedRetry)==failed);
+        ok(DocumentBatchPolicy.advanceResumePrefix(max,failed,resumed)==failed);
+        ok(DocumentBatchPolicy.advanceResumePrefix(max,failed,null)==failed);
+        ok(DocumentBatchPolicy.advanceResumePrefix(new DocumentBatchPolicy.Plan(max.goal,max.sources),failed,more)==failed);
+        ok(DocumentBatchPolicy.advanceResumePrefix(max,failed,finalFailure)==failed);
+        calls.set(0);
+        var twice=DocumentBatchPolicy.resume(max,retained,(prompt,chars,tokens)->{
+            calls.incrementAndGet();return "last note";
+        },()->false,x->{});
+        ok(twice.status==DocumentBatchPolicy.Status.COMPLETED&&twice.reusedNotes==5&&calls.get()==11);
+        for(int i=0;i<5;i++)ok(twice.notes.get(i)==retained.notes.get(i));
+        ok(DocumentBatchPolicy.advanceResumePrefix(max,retained,more)==retained);
         System.out.println("PASS: "+n+" bounded document batch, coverage and failure-policy assertions");
     }
 }

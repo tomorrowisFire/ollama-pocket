@@ -321,6 +321,17 @@ final class DocumentBatchPolicy {
         }
         return true;
     }
+    /** Keep only strict progress from the same reviewed resume, never a different plan,
+     * regenerated prefix, completed replacement, or context-limited failure.
+     * The visible report and its dialogue remain bound to their original snapshot. */
+    static Result advanceResumePrefix(Plan plan,Result previous,Result candidate){
+        if(!canResume(plan,previous)||!canResume(plan,candidate)||
+                candidate.reusedNotes!=previous.notes.size()||
+                candidate.notes.size()<=previous.notes.size())return previous;
+        for(int i=0;i<previous.notes.size();i++)
+            if(candidate.notes.get(i)!=previous.notes.get(i))return previous;
+        return candidate;
+    }
     static int resumeCeiling(Plan plan,Result previous){
         if(!canResume(plan,previous))throw new IllegalArgumentException("No exact resumable prefix");
         return plan.maxTotal()-previous.notes.size();

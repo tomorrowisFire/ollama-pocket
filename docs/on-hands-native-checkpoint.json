@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r012-resume-prefix",
+  "revision": "F12-file-intake-r013-monotonic-resume",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "b7f21a525c155e2bd277f19b22abab183576e81e",
+  "priorCandidate": "8ef77e1c5a057c9c542a9415030049684d09551f",
   "modules": [
     {
       "stage": "A-text",
@@ -127,7 +127,15 @@
     {
       "stage": "AE-resume-reviewed-ui",
       "sha": "267cdf912f962c612672eef55cae38d46ead5495"
+    },
+    {
+      "stage": "AF-monotonic-resume-prefix",
+      "sha": "d01a3f35def7de13e6cb018da7cd8daf28293462"
+    },
+    {
+      "stage": "AG-separated-resume-checkpoint",
+      "sha": "a76a9bf4a683d6913ca4dec242ea24882399978b"
     }
   ],
-  "reason": "r010 exact FAST 46173864673 and FULL 46173864635 passed all required jobs; fixed-signed update skipped. Official r010 promotion and r011 validation ref update succeeded. r012 detached pending r011 required CI; explicit same-workspace resume reuses only exact completed immutable map notes, regenerates reduction, retains previous report/dialogue on failure, measures latest attempt independently. No persistent recovery, native/dependency/manifest/production lock or storage schema changes. Device/independent review NOT_RUN."
+  "reason": "r011 exact FAST 46178605986 and FULL 46178606013 passed required jobs; fixed-signed update skipped. Official r011 and r012 validation ref updates succeeded. r013 detached pending r012 CI. Same-plan strict completed map prefix progress retained privately after interrupted resume, while published report and dialogue remain unchanged; next explicit resume uses the advanced prefix. No persisted checkpoint, production ads, native/dependency/manifest changes. Tests authored; device/independent review NOT_RUN."
 }
