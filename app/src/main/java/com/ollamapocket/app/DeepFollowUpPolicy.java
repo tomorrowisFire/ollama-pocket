@@ -235,4 +235,66 @@ final class DeepFollowUpPolicy {
             return out.toString();
         }
     }
+
+    /** Historical range coordinates, never a request to run inference. */
+    static final class SavedRange {
+        final String id;final int start,end;
+        SavedRange(String id,int start,int end){this.id=id;this.start=start;this.end=end;}
+    }
+    static final class SavedTurn {
+        final long number;final String question,answer;final int source;final List<SavedRange> ranges;
+        SavedTurn(long number,String question,String answer,int source,List<SavedRange> ranges){
+            this.number=number;this.question=question;this.answer=answer;this.source=source;
+            this.ranges=Collections.unmodifiableList(new ArrayList<>(ranges));
+        }
+    }
+    private static void saved(boolean ok){if(!ok)throw new IllegalArgumentException("Invalid saved dialogue");}
+    /** Rebuild exact source windows from the authenticated report, without persisting prompts.
+     * Restored historical requests are stale by construction and never executable. */
+    static Session restore(DocumentBatchReport report,long count,List<SavedTurn> history){
+        saved(history!=null&&count>=0&&count<Long.MAX_VALUE&&
+            history.size()==Math.min(count,(long)MAX_RETAINED_TURNS));
+        Session session=new Session(report);
+        session.revision=count-history.size();
+        for(SavedTurn row:history){
+            saved(row!=null&&row.number==session.revision+1&&row.source>=-1&&
+                row.source<report.plan.sources.size()&&(row.source<0||session.available(row.source))&&
+                !row.ranges.isEmpty()&&row.ranges.size()<=MAX_EVIDENCE);
+            String question=text(row.question,MAX_QUESTION),answer=text(row.answer,MAX_ANSWER);
+            List<Evidence> evidence=new ArrayList<>();Set<String> seen=new HashSet<>();
+            for(SavedRange range:row.ranges){
+                saved(range!=null&&seen.add(range.id));
+                DocumentBatchPolicy.Note note=report.lookup(range.id);
+                saved(report.hasExtractedEvidence(note)&&(row.source<0||note.unit.source==row.source));
+                int lo=range.start-note.unit.start,hi=range.end-note.unit.start;
+                String value=note.unit.text;
+                saved(range.start>=note.unit.start&&range.end<=note.unit.end&&lo>=0&&hi>lo&&
+                    hi<=value.length()&&hi-lo<=MAX_WINDOW+1);
+                saved((lo==0||!Character.isLowSurrogate(value.charAt(lo))||!Character.isHighSurrogate(value.charAt(lo-1)))&&
+                    (hi==value.length()||!Character.isHighSurrogate(value.charAt(hi-1))||!Character.isLowSurrogate(value.charAt(hi))));
+                evidence.add(new Evidence(note,lo,hi));
+            }
+            DocumentBatchPolicy.Citations requested=DocumentBatchPolicy.citations(question,report.completed);
+            saved(requested.unknown.isEmpty());
+            if(!requested.valid.isEmpty()){
+                List<String> ids=new ArrayList<>();for(Evidence e:evidence)ids.add(e.id);
+                saved(ids.equals(requested.valid));
+            }
+            // With a complete preceding context, reproduce selection and budget exactly.
+            // The oldest retained turn may have an omitted predecessor, so validate its
+            // authenticated coordinates structurally instead of inventing that predecessor.
+            if(session.revision==0||!session.turns.isEmpty()){
+                Request replay=session.prepare(question,row.source);
+                saved(replay.evidence.size()==evidence.size());
+                for(int i=0;i<evidence.size();i++){
+                    Evidence a=replay.evidence.get(i),b=evidence.get(i);
+                    saved(a.id.equals(b.id)&&a.start==b.start&&a.end==b.end);
+                }
+            }
+            Request historical=new Request(session,session.revision,question,row.source,"",evidence);
+            session.commit(historical,answer);
+        }
+        saved(session.revision==count);
+        return session;
+    }
 }
