@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r015-core-session-candidate",
+  "revision": "F12-file-intake-r015-core-catalog-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "e4168be3f4d5fe7ed98f124542599bea8b23646f",
+  "priorCandidate": "aa84ec5065ceae0e41bacac725dbf5063194e696",
   "modules": [
     {
       "stage": "A-text",
@@ -159,7 +159,11 @@
     {
       "stage": "AO-composite-dialogue",
       "sha": "950fa5e3245673b36602b4981f156225d2fc171c"
+    },
+    {
+      "stage": "AP-catalog-reviewed-discard",
+      "sha": "8e69d50aaf4181fa740bb5484f43841598b99b62"
     }
   ],
-  "reason": "r014c exact FAST 46197806960 and FULL 46197806938 all six required jobs passed, official promotion verified. Preserve AJ/AK/AL and AM; integrate AN and AO without path overlap, register five host tests and exact scope paths. Core only; no application UI call sites yet. No entitlement or auto inference. Official r014c push CI in progress, candidate detached pending safe validation. Host/Android compile, device and actual independent review NOT_RUN."
+  "reason": "Official r014c exact FAST 46199638069 and FULL 46199638106 completed successfully. Preserve integrated r015 AJ–AO, add AP bounded private catalog and explicit reviewed ciphertext discard, register sixth host test and exact three scope additions. AP host fixture 26/26 PASS with matching Git blobs; adapter/UI/Android lifecycle and combined exact CI NOT_RUN. No UI invocation, no automatic deletion, no entitlement or release change."
 }
