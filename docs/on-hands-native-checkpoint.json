@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r014a-progress-report-export",
+  "revision": "F12-file-intake-r014b-progress-report-test-repair",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "b94a09fbc87d719c4975d1c973fe01e7f06a57a4",
+  "priorCandidate": "73ca4007190db217bb1e8995238983e894ed7ad0",
   "modules": [
     {
       "stage": "A-text",
@@ -145,5 +145,5 @@
       "sha": "f63aa5e17b8eac612735cbaee17e68e6f9d03ee1"
     }
   ],
-  "reason": "r012 official accepted. r013 FAST 46189316935 failed at obsolete secure-confirm adjacency assertion; r013a b94a09fbc87d719c4975d1c973fe01e7f06a57a4 repairs that assertion while retaining actual guard checks. r014a detached on r013a, incorporates both previously prepared r014 modules without losing scoped repair. Await r013 FULL completion then exact r013a FAST/FULL before official promotion and r014a validation. No persistence/native/production changes. Device/independent review NOT_RUN."
+  "reason": "r013a officially accepted after exact FAST 46193394305 and FULL 46193394332. r014a exact FAST 46194521825 compile failed in DocumentBatchReportTest at lines 161 and 180 because the six-argument Result constructor is private. Repair fixtures by actual resume with deterministic interruption and reduction failure, assert reused note identity and exact dispatched attempts. No production source or guard change. r014a FULL 46194521833 was in progress when detected; repair detached pending safe validation. New exact FAST/FULL required. Device/independent review NOT_RUN."
 }

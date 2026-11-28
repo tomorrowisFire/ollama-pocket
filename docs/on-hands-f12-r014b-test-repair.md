@@ -1,0 +1,3 @@
+# F12 r014b — repair progress-export regression fixtures
+
+Exact r014a FAST 46194521825 / job 141132597156 failed at compile: two test fixtures called the private six-argument Result constructor. Preserve production constructor visibility. Generate advanced and later failed results through the actual resume policy with a deterministic stop after two notes and a synthetic reduction exception; verify note identity, reused counts, actual request counters and existing JSON/privacy assertions. No change to production source or scope. Tests authored, exact CI NOT_RUN for repair. r014a FULL 46194521833 pending at detection. r015 AJ/AK/AL retained separately; no official promotion before exact gates.

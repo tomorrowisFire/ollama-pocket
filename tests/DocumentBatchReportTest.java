@@ -158,9 +158,15 @@ public final class DocumentBatchReportTest {
         rejects(()->new DocumentBatchReport(plan,resumed,"model:test",null,5,30));
         rejects(()->new DocumentBatchReport(plan,resumed,"model:test",null,3,30));
         ok(!j.has("reused_completed_excerpts"));
-        var advanced=new DocumentBatchPolicy.Result(DocumentBatchPolicy.Status.STOPPED,
-            full.notes.subList(0,2),0,"",false,1);
-        var progress=new DocumentBatchReport(plan,advanced,"model:test","USER",1,42);
+        // Use the actual resume path rather than the private Result constructor.
+        var pauseResume=new java.util.concurrent.atomic.AtomicBoolean();
+        var progressCalls=new java.util.concurrent.atomic.AtomicInteger();
+        var advanced=DocumentBatchPolicy.resume(plan,stopped,(prompt,chars,tokens)->{
+            progressCalls.incrementAndGet();return generated;
+        },pauseResume::get,done->{if(done==2)pauseResume.set(true);});
+        ok(advanced.status==DocumentBatchPolicy.Status.STOPPED&&advanced.reusedNotes==1);
+        ok(advanced.notes.size()==2&&advanced.notes.get(0)==first&&progressCalls.get()==1);
+        var progress=new DocumentBatchReport(plan,advanced,"model:test","USER",progressCalls.get(),42);
         String original=partial.json();
         JSONObject progressJson=new JSONObject(progress.progressJson(partial));
         ok(progressJson.getString("kind").equals("ONHAND_PARTIAL_RESUME_PROGRESS_REPORT"));
@@ -177,8 +183,16 @@ public final class DocumentBatchReportTest {
         var unrelated=new DocumentBatchReport(plan,new DocumentBatchPolicy.Result(DocumentBatchPolicy.Status.STOPPED,
             List.of(replaced),0,""),"model:test","USER",1,0);
         rejectProgress(progress,unrelated);
-        var later=new DocumentBatchPolicy.Result(DocumentBatchPolicy.Status.FAILED,full.notes,0,"",false,2);
-        var laterReport=new DocumentBatchReport(plan,later,"model:test",null,1,43);
+        var laterCalls=new java.util.concurrent.atomic.AtomicInteger();
+        var later=DocumentBatchPolicy.resume(plan,advanced,(prompt,chars,tokens)->{
+            laterCalls.incrementAndGet();
+            if(prompt.contains("[BEGIN SOURCE "))return generated;
+            throw new IllegalStateException("Synthetic reduction failure");
+        },()->false,x->{});
+        ok(later.status==DocumentBatchPolicy.Status.FAILED&&later.reusedNotes==2);
+        ok(later.notes.size()==3&&later.notes.get(0)==advanced.notes.get(0)&&later.notes.get(1)==advanced.notes.get(1));
+        ok(laterCalls.get()==2);
+        var laterReport=new DocumentBatchReport(plan,later,"model:test",null,laterCalls.get(),43);
         ok(new JSONObject(laterReport.progressJson(partial)).getInt("additional_completed_excerpts")==2);
         System.out.println("PASS: "+n+" document report snapshot, citation lookup and JSON assertions");
     }
