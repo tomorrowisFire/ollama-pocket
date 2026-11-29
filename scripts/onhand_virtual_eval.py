@@ -194,20 +194,34 @@ def smoke(args):
             subprocess.run(["apksigner","verify",str(args.apk)],capture_output=True,timeout=60,check=True)
             if any(line.strip()=="package:"+PACKAGE for line in shell("pm","list","packages",PACKAGE).splitlines()):
                 raise ValueError("existing installation; no overwrite or uninstall permitted")
-            install = subprocess.run(["adb","-s",serial,"install","--no-streaming",str(args.apk)],
-                                     capture_output=True, timeout=180, check=False, text=True,
-                                     encoding="utf-8", errors="replace")
-            receipt = install_receipt(install.returncode, install.stdout[:16384], install.stderr[:16384])
-            report["checks"]["install"] = receipt
-            if receipt["status"] != "PASS":
-                raise ValueError("fresh installation failed: " + (receipt["failure_code"] or "unrecognized adb result"))
+            # Bypass host-side adb install printer variants, not the Android package manager.
+            # The exact input is signed and hash-pinned above; pin the staged guest bytes too.
+            staged = "/data/local/tmp/onhand-qa-" + args.apk_sha256 + ".apk"
+            try:
+                adb("-s",serial,"push",str(args.apk),staged,timeout=180)
+                staged_digest = shell("sha256sum",staged).split()
+                if not staged_digest or staged_digest[0] != args.apk_sha256:
+                    raise ValueError("guest staging APK identity not verified")
+                report["checks"]["guest_staged_apk_sha256"] = staged_digest[0]
+                install = subprocess.run(["adb","-s",serial,"shell","pm","install",staged],
+                                         capture_output=True, timeout=180, check=False, text=True,
+                                         encoding="utf-8", errors="replace")
+                receipt = install_receipt(install.returncode, install.stdout[:16384], install.stderr[:16384])
+                receipt["protocol"] = "guest_pm_install"
+                report["checks"]["install"] = receipt
+                if receipt["status"] != "PASS":
+                    raise ValueError("fresh Android package manager installation failed: " + (receipt["failure_code"] or "unrecognized result"))
+            finally:
+                adb("-s",serial,"shell","rm","-f",staged)
             paths=shell("pm","path",PACKAGE).splitlines()
-            if len(paths)!=1 or not paths[0].startswith("package:/"):
+            if len(paths)!=1 or not re.fullmatch(r"package:/data/app/[A-Za-z0-9_./~=+-]+/base\.apk",paths[0]):
                 raise ValueError("installed APK path unavailable or split APK")
             installed=paths[0].removeprefix("package:")
             actual=shell("sha256sum",installed).split()
             if not actual or actual[0]!=args.apk_sha256:
                 raise ValueError("installed APK identity not verified")
+            if any(shell("settings","get","global",key)!=value for key,value in (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
+                raise ValueError("offline settings changed after installation")
             launch=adb("-s",serial,"shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-p",PACKAGE,timeout=45)
             if not re.search(r"(?m)^Status:\s*ok\s*$",launch) or not shell("pidof",PACKAGE):
                 raise ValueError("app launch not verified")
