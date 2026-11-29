@@ -260,6 +260,12 @@ R045_BLOBS = {
     "app/src/main/java/com/ollamapocket/app/MainActivity.java": "d2e6c32c4ee152e9c2754416e52cdffbe25d7c33",
 }
 R045_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
+R046_REVISION = "F12-r046-readable-workflow-editor-validation"
+R046_BASELINE = "cb53ce974f1bc6f75d94114e3f81164a8e322b37"
+R046_BLOBS = {
+    "app/src/main/java/com/ollamapocket/app/AutomationUi.java": "7503952c4ce22eb1d282029dd5cfa3284b32c6bd",
+}
+R046_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -373,6 +379,16 @@ def audit_r045(prior, after):
             failures.append("r045 control missing, unchanged or wrong mode: " + path)
     return failures
 
+def audit_r046(prior, after):
+    failures = audit(prior, after, frozenset(R046_BLOBS) | R046_CONTROL_FILES, frozenset())
+    for path, digest in R046_BLOBS.items():
+        if prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", digest):
+            failures.append("r046 workflow editor notice scope blob mismatch: " + path)
+    for path in R046_CONTROL_FILES:
+        if prior.get(path) == after.get(path) or after.get(path, ())[:2] != ("100644", "blob"):
+            failures.append("r046 control missing, unchanged or wrong mode: " + path)
+    return failures
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -440,13 +456,14 @@ def main():
             prior42=read_tree(R042_BASELINE)
             failures.extend(audit_r041(prior41,prior42))
             failures.extend(audit_r042(prior42,after))
-        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION):
+        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION):
             revision=checkpoint.get("revision")
-            r044=revision in (R044_REVISION,R045_REVISION)
-            r045=revision==R045_REVISION
-            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE}
+            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION)
+            r045=revision in (R045_REVISION,R046_REVISION)
+            r046=revision==R046_REVISION
+            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE}
             if checkpoint.get("priorCandidate") != expected_prior[revision]:
-                print("Source scope: BLOCKED (r043/r044/r045 predecessor identity)")
+                print("Source scope: BLOCKED (r043/r044/r045/r046 predecessor identity)")
                 return 1
             for ancestor, successor in zip((F12_BASELINE,R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE),
                                            (R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE,head)):
@@ -471,7 +488,14 @@ def main():
                     git("merge-base", "--is-ancestor", R045_BASELINE, head)
                     prior45=read_tree(R045_BASELINE)
                     failures.extend(audit_r044(prior44,prior45))
-                    failures.extend(audit_r045(prior45,after))
+                    if r046:
+                        git("merge-base", "--is-ancestor", R045_BASELINE, R046_BASELINE)
+                        git("merge-base", "--is-ancestor", R046_BASELINE, head)
+                        prior46=read_tree(R046_BASELINE)
+                        failures.extend(audit_r045(prior45,prior46))
+                        failures.extend(audit_r046(prior46,after))
+                    else:
+                        failures.extend(audit_r045(prior45,after))
                 else:
                     failures.extend(audit_r044(prior44,after))
             else:

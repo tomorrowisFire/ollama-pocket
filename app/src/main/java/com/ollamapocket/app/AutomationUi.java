@@ -1080,9 +1080,27 @@ final class AutomationUi {
         Button[] buttons=new Button[13];
         EditText plan=field(l,R.string.auto_plan,saved==null?"":saved.plan,24000,true);
         final LocalWorkflow.Checkpoint[] checkpoint={saved};
-        buttons[8]=button(l,R.string.auto_visual_editor,()->{
-            if(!busy())showVisualEditor(plan,checkpoint[0]);
+        TextView planNotice=new TextView(owner);
+        WorkbenchStyle.label(owner,planNotice,14,false,false);
+        planNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        planNotice.setSaveEnabled(false);
+        planNotice.setVisibility(View.GONE);
+        Runnable clearPlanNotice=()->{planNotice.setVisibility(View.GONE);planNotice.setText("");};
+        plan.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence text,int start,int count,int after){}
+            public void onTextChanged(CharSequence text,int start,int before,int count){clearPlanNotice.run();}
+            public void afterTextChanged(android.text.Editable value){}
         });
+        buttons[8]=button(l,R.string.auto_visual_editor,()->{
+            if(!busy()){
+                clearPlanNotice.run();
+                showVisualEditor(plan,checkpoint[0],()->{
+                    planNotice.setText(R.string.auto_invalid_plan);
+                    planNotice.setVisibility(View.VISIBLE);
+                });
+            }
+        });
+        l.addView(planNotice,WorkbenchStyle.row(owner));
         buttons[9]=button(l,R.string.auto_business_templates,()->{
             if(!busy())showBusinessTemplates(plan);
         });
@@ -1216,12 +1234,12 @@ final class AutomationUi {
             default:return R.string.auto_sample_invalid;
         }
     }
-    private void showVisualEditor(EditText plan,LocalWorkflow.Checkpoint checkpoint){
+    private void showVisualEditor(EditText plan,LocalWorkflow.Checkpoint checkpoint,Runnable onInvalid){
         final String original=plan.getText().toString();
         final WorkflowPlanEditor editor;
         try{
             editor=new WorkflowPlanEditor(original,checkpoint!=null&&checkpoint.plan.equals(original)?checkpoint.format:2);
-        }catch(IllegalArgumentException e){toast(R.string.auto_invalid_plan);return;}
+        }catch(IllegalArgumentException e){onInvalid.run();return;}
         final int token=epoch;
         LinearLayout l=column();
         label(l,s(R.string.auto_visual_notice));
