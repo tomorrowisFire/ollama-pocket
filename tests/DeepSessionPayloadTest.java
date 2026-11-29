@@ -74,9 +74,11 @@ public final class DeepSessionPayloadTest {
         check(restored.dialogue.transcript().equals(session.transcript()));
         check(restored.dialogue.turns().get(0).request.prompt.isEmpty());
         check(!restored.dialogue.current(restored.dialogue.turns().get(23).request));
+        check(restored.dialogue.turns().stream().noneMatch(t->t.request.dispatchable()));
         reject(()->restored.dialogue.commit(restored.dialogue.turns().get(23).request,"stale"));
         var a=session.prepare("What?",19);var b=restored.dialogue.prepare("What?",19);
         check(a.prompt.equals(b.prompt)&&a.evidence.get(0).start==b.evidence.get(0).start);
+        check(a.dispatchable()&&b.dispatchable());
         check(Arrays.equals(bytes,DeepSessionPayload.encode(restored.reports.published,null,restored.dialogue)));
         var foreign=DeepFollowUpPolicyTest.report();
         reject(()->DeepSessionPayload.encode(foreign,null,session));
