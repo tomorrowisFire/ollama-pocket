@@ -163,7 +163,7 @@ public final class MainActivity extends Activity {
     private java.util.concurrent.Future<?> chatSearchTask;
     private long chatSearchSerial;
     private String exportScope="",exportDigest="",exportModel="";
-    private boolean exportJson;
+    private boolean exportJson,chatExportWriting;
     // Explicit snapshot, deliberately not persisted in Activity state or preferences.
     private ArtifactFileExport artifactExportPending;
     private boolean artifactExportWriting;
@@ -4949,7 +4949,11 @@ public final class MainActivity extends Activity {
     }
 
     private void clearExportRequest(){exportScope="";exportDigest="";exportModel="";exportJson=false;}
+    private boolean chatExportOccupied(){
+        return !exportScope.isEmpty()||chatExportWriting||artifactExportPending!=null||artifactExportWriting||artifactExportReview!=null;
+    }
     private void chooseChatExport(){
+        if(chatExportOccupied()){toast(getString(R.string.busy));return;}
         if(isUiBusy()||cloudMode||guestOnly||!ownsLoadedScope()||!historyReadable)return;
         if(history.length()==0){toast(getString(R.string.chat_export_empty));return;}
         AlertDialog chooser=new AlertDialog.Builder(this).setTitle(R.string.chat_export).setMessage(R.string.chat_export_notice)
@@ -4958,8 +4962,8 @@ public final class MainActivity extends Activity {
         WorkbenchWindow.fitCompact(this,chooser);
     }
     private void beginChatExport(boolean json){
-        if(artifactExportPending!=null||artifactExportWriting){toast(getString(R.string.busy));return;}
-        if(isUiBusy()||cloudMode||!ownsLoadedScope()||!historyReadable||history.length()==0)return;
+        if(chatExportOccupied()){toast(getString(R.string.busy));return;}
+        if(!foreground||guestOnly||isUiBusy()||cloudMode||!ownsLoadedScope()||!historyReadable||history.length()==0)return;
         try{
             String raw=getPreferences(MODE_PRIVATE).getString(loadedHistoryScope,"");
             if(raw.length()>LocalChatLibrary.MAX_EXPORT){toast(getString(R.string.chat_export_large));return;}
@@ -4978,34 +4982,39 @@ public final class MainActivity extends Activity {
         String scope=exportScope,hash=exportDigest,model=exportModel;boolean json=exportJson;
         clearExportRequest();
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
-        if(guestOnly||scope.isEmpty()||model.isEmpty()||!scope.startsWith("chat_v4_"+model+"_")||hash.length()!=64){
+        if(guestOnly||isFinishing()||isDestroyed()||chatExportWriting||artifactExportPending!=null||artifactExportWriting||
+            !"content".equals(data.getData().getScheme())||scope.isEmpty()||model.isEmpty()||
+            !scope.startsWith("chat_v4_"+model+"_")||hash.length()!=64){
             toast(getString(R.string.chat_export_changed));return;
         }
         Uri destination=data.getData();
         android.content.SharedPreferences prefs=getPreferences(MODE_PRIVATE);
         final String user=getString(R.string.chat_export_user),assistant=getString(R.string.chat_export_assistant),other=getString(R.string.chat_export_other);
-        io.execute(()->{
-            int message=R.string.chat_export_failed;
-            try{
-                String raw=prefs.getString(scope,"");
-                if(raw.length()>LocalChatLibrary.MAX_EXPORT)message=R.string.chat_export_large;
-                else if(raw.isEmpty()||!LocalChatLibrary.digest(raw).equals(hash))message=R.string.chat_export_changed;
-                else{
-                    JSONArray snapshot=new JSONArray(raw);
-                    String content=json?raw:LocalChatLibrary.markdown(model,localMessages(snapshot),user,assistant,other);
-                    if(content.length()>LocalChatLibrary.MAX_EXPORT)message=R.string.chat_export_large;
+        chatExportWriting=true;
+        try{
+            io.execute(()->{
+                int message=R.string.chat_export_failed;
+                try{
+                    String raw=prefs.getString(scope,"");
+                    if(raw.length()>LocalChatLibrary.MAX_EXPORT)message=R.string.chat_export_large;
+                    else if(raw.isEmpty()||!LocalChatLibrary.digest(raw).equals(hash))message=R.string.chat_export_changed;
                     else{
-                        try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
-                            if(out==null)throw new java.io.IOException("Document output unavailable");
-                            out.write(content.getBytes(StandardCharsets.UTF_8));out.flush();
+                        JSONArray snapshot=new JSONArray(raw);
+                        String content=json?raw:LocalChatLibrary.markdown(model,localMessages(snapshot),user,assistant,other);
+                        if(content.length()>LocalChatLibrary.MAX_EXPORT)message=R.string.chat_export_large;
+                        else{
+                            // Share the bounded provider write path without shrinking the existing chat export cap.
+                            try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+                                ArtifactFileExport.writeSnapshot(out,content.getBytes(StandardCharsets.UTF_8));
+                            }
+                            if(!Thread.currentThread().isInterrupted())message=R.string.chat_export_done;
                         }
-                        message=R.string.chat_export_done;
                     }
-                }
-            }catch(Exception ignored){}
-            final int state=message;
-            ui.post(()->{if(!isFinishing()&&!isDestroyed())toast(getString(state));});
-        });
+                }catch(Exception ignored){}
+                final int state=message;
+                ui.post(()->{chatExportWriting=false;if(!isFinishing()&&!isDestroyed())toast(getString(state));});
+            });
+        }catch(RuntimeException rejected){chatExportWriting=false;toast(getString(R.string.chat_export_failed));}
     }
     /** Export one explicitly chosen rendered artifact; never run its contents or request broad storage access. */
     private boolean canExportArtifact(){
@@ -5013,7 +5022,7 @@ public final class MainActivity extends Activity {
     }
     private boolean canExportArtifact(boolean projectModal,java.util.function.BooleanSupplier guard){
         return foreground&&!guestOnly&&!isFinishing()&&!isDestroyed()&&activeTab==0&&!isUiBusy(projectModal)&&
-            artifactExportPending==null&&!artifactExportWriting&&exportScope.isEmpty()&&guard.getAsBoolean();
+            artifactExportPending==null&&!artifactExportWriting&&exportScope.isEmpty()&&!chatExportWriting&&guard.getAsBoolean();
     }
     void requestArtifactExport(ArtifactFileExport payload){
         requestArtifactExport(payload,()->true,false,false);
@@ -5050,17 +5059,19 @@ public final class MainActivity extends Activity {
         artifactExportPending=null;
         if(result!=RESULT_OK)return;
         if(payload==null||guestOnly||isFinishing()||isDestroyed()||artifactExportWriting||
-            data==null||data.getData()==null||!"content".equals(data.getData().getScheme())){
+            chatExportWriting||!exportScope.isEmpty()||data==null||data.getData()==null||!"content".equals(data.getData().getScheme())){
             toast(getString(R.string.artifact_file_export_expired));return;
         }
         final Uri destination=data.getData();artifactExportWriting=true;
         try{
             io.execute(()->{
                 int message=R.string.artifact_file_export_failed;
-                try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
-                    payload.writeTo(out);
-                    // Report success only after the provider stream has closed successfully.
-                    message=R.string.artifact_file_export_done;
+                try{
+                    try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+                        payload.writeTo(out);
+                    }
+                    // Closing the provider is part of the operation; interrupted work is not success.
+                    if(!Thread.currentThread().isInterrupted())message=R.string.artifact_file_export_done;
                 }catch(Exception e){message=R.string.artifact_file_export_failed;}
                 final int state=message;
                 ui.post(()->{artifactExportWriting=false;if(!isFinishing()&&!isDestroyed())toast(getString(state));});

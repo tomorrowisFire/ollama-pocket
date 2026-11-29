@@ -41,15 +41,18 @@ final class ArtifactFileExport {
         if(timestamp<0)throw new IllegalArgumentException("Invalid timestamp");
         return "OnHand-AI-"+format.stem+"-"+timestamp+"."+format.extension;
     }
-    void writeTo(OutputStream output)throws IOException{
-        if(output==null)throw new IOException("Missing document destination");
+    void writeTo(OutputStream output)throws IOException{writeSnapshot(output,bytes);}
+    /** The caller owns an already admitted, unchanged byte snapshot; this does not
+     * change the caller's content/size policy or close the provider. */
+    static void writeSnapshot(OutputStream output,byte[] bytes)throws IOException{
+        if(output==null||bytes==null)throw new IOException("Missing document destination or snapshot");
         // Each provider call receives its own bounded copy, never the immutable backing
         // array. Observe interruption before/after each blocking call; a provider may
         // already have written a partial destination and cannot be rolled back here.
         int written=0;
         checkInterrupted(written);
         while(written<bytes.length){
-            int end=Math.min(bytes.length,written+WRITE_CHUNK);
+            int end=written+Math.min(WRITE_CHUNK,bytes.length-written);
             output.write(java.util.Arrays.copyOfRange(bytes,written,end));
             written=end;
             checkInterrupted(written);

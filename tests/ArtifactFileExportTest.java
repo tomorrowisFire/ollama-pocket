@@ -115,6 +115,17 @@ public final class ArtifactFileExportTest {
             sample.writeTo(new OutputStream(){public void write(int b){}public void flush()throws IOException{throw new IOException("flush failed");}});
             throw new AssertionError("Flush failure lost");
         }catch(IOException expected){ok("flush failed".equals(expected.getMessage()));}
+        // Legacy chat exports retain their larger admitted limit; share the writer, not the artifact cap.
+        byte[] history=("한국어😀\n".repeat(110000)).getBytes(StandardCharsets.UTF_8);
+        ok(history.length>ArtifactFileExport.MAX_REPORT_BYTES);
+        ByteArrayOutputStream historyOut=new ByteArrayOutputStream();
+        ArtifactFileExport.writeSnapshot(new OutputStream(){
+            public void write(int b){throw new AssertionError("Unbounded history write");}
+            public void write(byte[] b){ok(b.length>0&&b.length<=ArtifactFileExport.WRITE_CHUNK);historyOut.write(b,0,b.length);java.util.Arrays.fill(b,(byte)0);}
+        },history);
+        ok(java.util.Arrays.equals(history,historyOut.toByteArray()));
+        try{ArtifactFileExport.writeSnapshot(historyOut,null);throw new AssertionError("Null snapshot");}
+        catch(IOException expected){n++;}
         System.out.println("PASS: "+n+" exact UTF-8 artifact export assertions");
     }
 }
