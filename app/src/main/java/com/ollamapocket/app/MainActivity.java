@@ -2395,7 +2395,7 @@ public final class MainActivity extends Activity {
         return score;
     }
     private boolean recommendedFit(ModelVariantCatalog.Variant v){
-        return variantBytes(v)>0&&!"미확인".equals(variantQuant(v))&&
+        return variantBytes(v)>0&&ModelVariantCatalog.recommendableQuantization(variantQuant(v))&&
             ModelVariantCatalog.tier(variantBytes(v),v.hf(),variantInstalled(v),
                 deviceProfile.arm64,deviceProfile.lowMemory,
                 deviceProfile.ramGb,deviceProfile.availableRamGb,deviceProfile.freeStorageGb)==0;
@@ -2481,7 +2481,7 @@ public final class MainActivity extends Activity {
         for(String family:priorities)if(foundFamilies.contains(family))families.add(family);
         List<String> quantOptions=new ArrayList<>();
         quantOptions.add("전체 양자화");
-        for(String band:new String[]{"Q2","Q3","Q4","Q5","Q6","Q8","IQ1","IQ2","IQ3","IQ4","MXFP4","F16/BF16","기타","미확인"}){
+        for(String band:new String[]{"Q1","Q2","Q3","Q4","Q5","Q6","Q8","IQ1","IQ2","IQ3","IQ4","MXFP4","F16/BF16","기타","미확인"}){
             boolean exists=false;
             for(String q:quantized)if(band.equals(quantizationBand(q)))exists=true;
             if(exists)quantOptions.add(band+" 전체");

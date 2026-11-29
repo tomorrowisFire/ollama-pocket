@@ -12,7 +12,7 @@ public final class ModelVariantCatalog {
     private ModelVariantCatalog(){}
     public static final long GIB=1024L*1024L*1024L;
     private static final String SEG="[A-Za-z0-9][A-Za-z0-9._-]{0,98}";
-    private static final Pattern QUANT=Pattern.compile("(?i)(?:^|[-_.])(Q[2-8](?:_[A-Z0-9]+){0,3}|IQ[1-4](?:_[A-Z0-9]+){0,3}|FP16|BF16|F16|MXFP4)(?=$|[-.])");
+    private static final Pattern QUANT=Pattern.compile("(?i)(?:^|[-_.])(Q1_0|Q[2-8](?:_[A-Z0-9]+){0,3}|IQ[1-4](?:_[A-Z0-9]+){0,3}|FP16|BF16|F16|MXFP4)(?=$|[-.])");
     private static final Pattern SIZE=Pattern.compile("(?i)(\\d+(?:\\.\\d+)?)\\s*(TB|GB|MB|KB)\\b");
     private static final Pattern ANCHOR=Pattern.compile("(?is)<a\\b[^>]*?\\bhref\\s*=\\s*(['\"])(.*?)\\1[^>]*>(.*?)</a\\s*>");
     public static final class Variant {
@@ -263,6 +263,11 @@ public final class ModelVariantCatalog {
         if(free<need)return 1;
         return 0;
     }
+    public static boolean recommendableQuantization(String quant){
+        if(quant==null)return false;
+        String normalized=quant.trim().toUpperCase(Locale.ROOT);
+        return !normalized.isEmpty()&&!"미확인".equals(normalized)&&!"Q1_0".equals(normalized);
+    }
     public static int quantPenalty(String quant){
         quant=quant==null||quant.trim().isEmpty()?"미확인":quant.trim().toUpperCase(Locale.ROOT);
         if("Q4_K_M".equals(quant))return 0;
@@ -273,7 +278,8 @@ public final class ModelVariantCatalog {
         if(quant.startsWith("Q8"))return 14;
         if(quant.startsWith("Q3")||quant.startsWith("IQ3"))return 18;
         if(quant.startsWith("Q2")||quant.startsWith("IQ"))return 25;
-        if("미확인".equals(quant))return 60;
+        // A filename hint does not establish bundled-backend support or quality.
+        if("Q1_0".equals(quant)||"미확인".equals(quant))return 60;
         return 20;
     }
     public static double score(long bytes,String quant,boolean hf,boolean installed,boolean arm64,

@@ -40,6 +40,11 @@ public final class ModelListFilterTest {
         ok(ModelListFilter.matches("hf:org/model#file.gguf","model metadata","IQ2_XS","org\tmetadata IQ2","전체 모델","전체 양자화"),"whitespace terms");
         ok(!ModelListFilter.matches("qwen:4b","local model","Q4_K_M","qwen 4b","Llama","전체 양자화"),"family constraint preserved");
         ok(!ModelListFilter.matches("x","x","x","x".repeat(241),"전체 모델","전체 양자화"),"bounded query");
-        System.out.println("PASS: ModelListFilter (35 assertions)");
+        ok("Q1".equals(ModelListFilter.band("q1_0")),"Q1_0 filter group");
+        ok(ModelListFilter.matchesQuantization("Q1 전체","Q1_0"),"recognized Q1 group");
+        ok(!ModelListFilter.matchesQuantization("Q1 전체","IQ1_S"),"keep IQ1 separate");
+        ok(!ModelListFilter.matchesQuantization("Q1 전체","Q1_0_g128"),"don't normalize fork-specific formats");
+        ok(ModelListFilter.matchesQuantization("q1_0","Q1_0"),"exact choice remains selectable");
+        System.out.println("PASS: ModelListFilter, including 5 Q1_0 regressions");
     }
 }

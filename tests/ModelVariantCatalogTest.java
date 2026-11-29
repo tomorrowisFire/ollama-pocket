@@ -41,6 +41,18 @@ public class ModelVariantCatalogTest{
         double b=ModelVariantCatalog.score(8*ModelVariantCatalog.GIB,"Q8_0",false,false,true,false,8,5,32,8);
         ok(a<b,"device-fit ranking before quant preference");
         ok(ModelVariantCatalog.quantization("model-Q4_K_M.gguf").equals("Q4_K_M"),"GGUF quant");
-        System.out.println("PASS: ModelVariantCatalog (15 assertions)");
+        String q1="Bonsai-27B-Q1_0.gguf";
+        ModelVariantCatalog.Variant one=new ModelVariantCatalog.Variant("HF","lmstudio-community/Bonsai-27B-GGUF",q1,3800000000L);
+        ok("Q1_0".equals(one.quant),"published Q1_0 GGUF marked unknown");
+        ok(one.group().equals(new ModelVariantCatalog.Variant("HF",one.model,"Bonsai-27B-Q4_K_M.gguf",0).group()),"Q1_0 groups with matching sibling");
+        ok("Q1_0".equals(ModelVariantCatalog.quantization("model:4b-q1_0")),"case-insensitive terminal format");
+        ok("미확인".equals(ModelVariantCatalog.quantization("model-Q1_01.gguf")),"not another Q1 suffix");
+        ok("미확인".equals(ModelVariantCatalog.quantization("model-Q1_0_g128.gguf")),"not fork-specific label");
+        ok("미확인".equals(ModelVariantCatalog.quantization("model-XQ1_0.gguf")),"not an embedded token");
+        ok(ModelVariantCatalog.quantPenalty("Q1_0")==ModelVariantCatalog.quantPenalty(null),"classification must not raise recommendation");
+        ok(!ModelVariantCatalog.recommendableQuantization("q1_0"),"unverified Q1_0 excluded from suggested variants");
+        ok(!ModelVariantCatalog.recommendableQuantization("미확인")&&!ModelVariantCatalog.recommendableQuantization(null),"unknown stays excluded");
+        ok(ModelVariantCatalog.recommendableQuantization("Q4_K_M"),"known recommended Q4 unaffected");
+        System.out.println("PASS: ModelVariantCatalog, including 10 Q1_0 regressions");
     }
 }

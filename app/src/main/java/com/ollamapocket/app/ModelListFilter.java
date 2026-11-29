@@ -52,6 +52,7 @@ public final class ModelListFilter {
     }
     public static String band(String raw) {
         String value=normalizeQuantization(raw);
+        if("Q1_0".equals(value))return "Q1";
         for(String q:new String[]{"IQ1","IQ2","IQ3","IQ4","Q2","Q3","Q4","Q5","Q6","Q8","MXFP4"})
             if(value.equals(q)||value.startsWith(q+"_"))return q;
         if("FP16".equals(value)||"BF16".equals(value)||"F16".equals(value))return "F16/BF16";
