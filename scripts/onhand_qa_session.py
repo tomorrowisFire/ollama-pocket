@@ -78,6 +78,11 @@ def capture_ui(serial, out):
             launch=q.launch_explicit(serial)
             if launch["status"] != "PASS":
                 raise ValueError("Profile launcher was not confirmed")
+            size=q.adb("-s",serial,"shell","wm","size")
+            density=q.adb("-s",serial,"shell","wm","density")
+            if f"Override size: {width}x{height}" not in size.splitlines() or f"Override density: {dpi}" not in density.splitlines():
+                raise ValueError("Profile override was not confirmed")
+            time.sleep(0.8)
             image=q.adb("-s",serial,"exec-out","screencap","-p",binary=True)
             if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image)>20*1024*1024:
                 raise ValueError("Screenshot unavailable")
@@ -89,7 +94,10 @@ def capture_ui(serial, out):
             observations.append({"profile":name,"requested_pixels":[width,height],
                                  "requested_density":dpi,"activity_manager":launch,
                                  "process_present":bool(q.adb("-s",serial,"shell","pidof",q.PACKAGE)),
-                                 "screenshot":evidence(path,out),"visual_assessment":"NOT_RUN"})
+                                 "screenshot":evidence(path,out),"visual_assessment":"NOT_RUN",
+                                 "profile_override_verified":True,
+                                 "image_distinct": all(old.get("screenshot",{}).get("sha256") != q.sha256(path)
+                                                       for old in observations)})
         except (OSError,ValueError,subprocess.SubprocessError) as exc:
             observations.append({"profile":name,"status":"BLOCKED","reason":type(exc).__name__})
     try:
@@ -123,36 +131,75 @@ def only_control(nodes, description):
     x1,y1,x2,y2=map(int,rect.groups())
     return ((x1+x2)//2,(y1+y2)//2) if x1<x2 and y1<y2 else None
 
+def close_known_startup_dialog(serial, nodes):
+    app = [n for n in nodes if n.get("package") == q.PACKAGE]
+    # Normal debug first-run dialog. Do not change settings or suppress ads.
+    if not any(n.get("text") == "Test advertisement" for n in app):
+        return False
+    point = only_control(app, "CLOSE") or only_control(app, "Close")
+    if point is None:
+        return False
+    q.adb("-s",serial,"shell","input","tap",str(point[0]),str(point[1]))
+    return True
+
+def wait_ui(serial, predicate, tries=5):
+    last_error=None
+    for attempt in range(tries):
+        try:
+            nodes=ui_nodes(serial)
+            if predicate(nodes):
+                return nodes,None
+            last_error="control_or_app_not_visible"
+        except (OSError, ValueError, subprocess.SubprocessError, ET.ParseError) as e:
+            last_error=type(e).__name__
+        if attempt + 1 < tries:
+            time.sleep(0.65)
+    return None,last_error
+
 def functional_seed(serial):
     steps=[]
     stage="home_census"
+    def failed(reason):
+        return {"status":"PARTIAL" if steps else "BLOCKED","failure_stage":stage,
+                "reason":reason,"steps":steps}
+    def actual_home(nodes):
+        return (only_control(nodes, "Open chat history and menu") is not None or
+                any(n.get("package")==q.PACKAGE and n.get("text")=="Test advertisement" for n in nodes))
     try:
-        initial=ui_nodes(serial)
-        if not any(n.get("package")==q.PACKAGE for n in initial):
-            return {"status":"BLOCKED","failure_stage":stage,"steps":steps}
-        steps.append({"case":"foreground app window in accessibility hierarchy","status":"PASS"})
+        initial,reason=wait_ui(serial,actual_home)
+        if initial is None:
+            return failed(reason)
+        steps.append({"case":"home or known debug dialog exposes own-package controls","status":"PASS"})
+        stage="dismiss_known_debug_dialog"
+        if close_known_startup_dialog(serial,initial):
+            initial,reason=wait_ui(serial,lambda nodes:only_control(nodes,"Open chat history and menu") is not None)
+            if initial is None:
+                return failed(reason)
+            steps.append({"case":"closed actual test advertisement with its own Close button","status":"PASS"})
         stage="open_drawer"
         menu=only_control(initial,"Open chat history and menu")
         if menu is None:
-            return {"status":"PARTIAL","failure_stage":stage,"steps":steps}
+            return failed("unique_home_menu_not_visible")
         q.adb("-s",serial,"shell","input","tap",str(menu[0]),str(menu[1]))
-        time.sleep(0.5)
-        screen=ui_nodes(serial)
+        stage="drawer_settings"
+        screen,reason=wait_ui(serial,lambda nodes:only_control(nodes,"Settings") is not None)
+        if screen is None:
+            return failed(reason)
         settings=only_control(screen,"Settings")
-        if settings is None:
-            return {"status":"PARTIAL","failure_stage":"drawer_settings","steps":steps}
         steps.append({"case":"actual tap opens menu and exposes Settings","status":"PASS"})
         stage="read_settings"
         q.adb("-s",serial,"shell","input","tap",str(settings[0]),str(settings[1]))
-        time.sleep(0.5)
-        final=ui_nodes(serial)
-        found=any(n.get("package")==q.PACKAGE and n.get("text") in
-                  ("App language","Customize the interface and inference.") for n in final)
-        steps.append({"case":"actual tap opens settings and exposes a settings heading","status":"PASS" if found else "NOT_VERIFIED"})
+        def heading(nodes):
+            return any(n.get("package")==q.PACKAGE and n.get("text") in
+                       ("App language","Customize the interface and inference.") for n in nodes)
+        final,reason=wait_ui(serial,heading)
+        if final is None:
+            return failed(reason)
+        steps.append({"case":"actual tap opens settings and exposes a settings heading","status":"PASS"})
         return {"status":"PARTIAL","steps":steps,
                 "scope":"Only actual H/I navigation subcases; no feature score or full coverage."}
     except (OSError, ValueError, subprocess.SubprocessError, ET.ParseError) as e:
-        return {"status":"BLOCKED","failure_stage":stage,"reason":type(e).__name__,"steps":steps}
+        return failed(type(e).__name__)
 
 def execute(t, apk_dir, out):
     out.mkdir(parents=True,exist_ok=False)
@@ -174,8 +221,8 @@ def execute(t, apk_dir, out):
         devices=[line.split()[0] for line in q.adb("devices").splitlines()[1:]
                  if len(line.split())>=2 and line.split()[1]=="device"]
         if len(devices)==1 and re.fullmatch(r"emulator-[0-9]+",devices[0]):
-            observations=capture_ui(devices[0],out)
             functional=functional_seed(devices[0])
+            observations=capture_ui(devices[0],out)
     q.write_json(out/"functional-seed.json",{**bind(t),**functional})
     q.write_json(out/"ui-observations.json",{"scope":"Automated screen capture only; not independent visual evaluation","observations":observations})
     identity=bind(t)
