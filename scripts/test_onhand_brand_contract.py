@@ -176,8 +176,14 @@ assert not any(token in restore_private for token in ("active.run(", "active.res
 discard_private=deep_batch.split("private void reviewPrivateDiscard(",1)[1].split("private void exportResumeProgress(",1)[0]
 assert discard_private.index("catalog.inspect(id)") < discard_private.index("confirm(R.string.deep_session_delete,") < discard_private.index("catalog.discardReviewed(review)")
 assert "removed.equals(savedSessionId)" in discard_private
+staging_private=deep_batch.split("private void reviewOrphanStaging(",1)[1].split("private void exportResumeProgress(",1)[0]
+assert staging_private.index("cleanup.inspect(name)") < staging_private.index("confirm(R.string.deep_session_cleanup,") < staging_private.index("cleanup.discardReviewed(review)")
+assert "DeepSessionAndroidStorage.orphanCleanup(owner)" in staging_private
+assert "savedSessionId=" not in staging_private and "store.write(" not in staging_private
+assert "cleanupStaging=button(panel,R.string.deep_session_cleanup,this::browseOrphanStaging)" in deep_batch
+
 session_keys=set(re.findall(r"R\.string\.(deep_session_[a-z_]+)",main+deep_batch))
-assert len(session_keys)==17
+assert len(session_keys)==21
 for locale in ("values","values-ko","values-ja","values-b+zh+Hans","values-b+zh+Hant"):
     strings=ET.parse(res/locale/"strings.xml").getroot().findall("string")
     names=[e.get("name") for e in strings if e.get("name","").startswith("deep_session_")]

@@ -1492,4 +1492,8 @@
     <string name="deep_session_failed">非公開セッションの操作に失敗しました。再試行の前に保存済みセッションを確認してください。</string>
     <string name="deep_session_model_mismatch">保存時のモデルと一致しません</string>
     <string name="deep_session_model_notice">復元する前に保存時のモデルを選択してください。モデルは自動で変更されません。</string>
+    <string name="deep_session_cleanup">中断された保存の一時ファイルを確認</string>
+    <string name="deep_session_cleanup_empty">整理できる中断保存ファイルはありません</string>
+    <string name="deep_session_cleanup_notice">選択した未完了の暗号化一時ファイルだけを完全に削除しますか？保存済みセッションは削除されません。この操作は元に戻せません。</string>
+    <string name="deep_session_cleanup_done">中断保存の一時ファイルを削除しました</string>
 </resources>

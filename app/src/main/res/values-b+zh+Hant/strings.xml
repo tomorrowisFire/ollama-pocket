@@ -1492,4 +1492,8 @@
     <string name="deep_session_failed">私密工作階段操作失敗。請在重試之前檢查已儲存的工作階段。</string>
     <string name="deep_session_model_mismatch">儲存的模型不符</string>
     <string name="deep_session_model_notice">請先選擇儲存時使用的模型再還原。不會自動切換模型。</string>
+    <string name="deep_session_cleanup">檢查中斷儲存的暫存檔案</string>
+    <string name="deep_session_cleanup_empty">沒有可清理的中斷儲存檔案</string>
+    <string name="deep_session_cleanup_notice">僅永久刪除選取的未完成加密暫存檔案？已儲存的工作階段不會被刪除。此操作無法復原。</string>
+    <string name="deep_session_cleanup_done">已刪除中斷儲存的暫存檔案</string>
 </resources>

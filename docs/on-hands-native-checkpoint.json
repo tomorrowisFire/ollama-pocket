@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r016-private-session-ui-candidate",
+  "revision": "F12-file-intake-r017-reviewed-staging-cleanup-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "6598ac84380adfca8e705de46a9133df30f3f3a8",
+  "priorCandidate": "82df4923be4d1f9c5d581ff8f64b7329e96d8ab8",
   "modules": [
     {
       "stage": "A-text",
@@ -171,7 +171,11 @@
     {
       "stage": "AR-reviewed-restore-discard-ui",
       "sha": "fc3c0ef669c696aee2b95983d07a39f263ae5755"
+    },
+    {
+      "stage": "AS-reviewed-orphan-cleanup",
+      "sha": "50c0c3517f62667b4953d036dd1f5b39c93d5b4c"
     }
   ],
-  "reason": "r015 core+AP exact FAST 46200399711/FULL 46200399725 passed all required jobs and official ref promotion was verified. Integrate AQ and AR, 17 new resource keys in five locales, exact added document paths and new source guard assertions. Explicit encrypted save/update, authenticated reviewed restore into empty matching-model local workspace, and individually reviewed exact-ciphertext discard; no persisted grant or automatic inference. New candidate exact CI and device tests NOT_RUN. Official post-promotion CI must finish before advancing validation."
+  "reason": "r016 exact CI pending on validation. Detached r017 adds AS reviewed staging cleanup, private-root Android adapter, explicit selection/review/discard UI, four labels across five locales, exact scope and seventh host regression. AS exact host fixture PASS 29 checks. Android compile/UI/process-death and integrated exact CI NOT_RUN. No automatic deletion, grant, inference or production change."
 }

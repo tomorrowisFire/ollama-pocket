@@ -39,7 +39,7 @@ final class DocumentBatchUi {
     private List<DocumentBatchPolicy.Source> sources;
     private DocumentBatchPolicy.Result result,resumeCheckpoint;
     private DocumentBatchReport resumeProgressReport;
-    private Button saveResumeProgress,savePrivateSession,restorePrivateSession,deletePrivateSession;
+    private Button saveResumeProgress,savePrivateSession,restorePrivateSession,deletePrivateSession,cleanupStaging;
     private String savedSessionId;
     private byte[] savedSessionRevision;
     private DocumentBatchPolicy.Plan analyzed;
@@ -110,6 +110,7 @@ final class DocumentBatchUi {
         savePrivateSession.setEnabled(idle&&result!=null&&analyzed!=null);
         restorePrivateSession.setEnabled(idle&&sources==null&&result==null);
         deletePrivateSession.setEnabled(idle);
+        cleanupStaging.setEnabled(idle);
         followAsk.setEnabled(idle&&hasEvidence);
         boolean hasDialogue=idle&&followSession!=null&&followSession.count()>0;
         followCopy.setEnabled(hasDialogue);
@@ -286,6 +287,7 @@ final class DocumentBatchUi {
         savePrivateSession.setEnabled(false);
         restorePrivateSession=button(panel,R.string.deep_session_restore,()->browsePrivateSessions(false));
         deletePrivateSession=button(panel,R.string.deep_session_delete,()->browsePrivateSessions(true));
+        cleanupStaging=button(panel,R.string.deep_session_cleanup,this::browseOrphanStaging);
         LinearLayout copyActions=new AdaptiveAnswerActions(owner);panel.addView(copyActions,WorkbenchStyle.row(owner));
         copy=button(copyActions,R.string.batch_copy,()->{
             if(result==null||analyzed==null||busy())return;
@@ -662,6 +664,52 @@ final class DocumentBatchUi {
                     if(!eligible.getAsBoolean())return;
                     if(removed.equals(savedSessionId)){savedSessionId=null;savedSessionRevision=null;}
                     status.setText(R.string.deep_session_deleted);toast(R.string.deep_session_deleted);
+                },error->privateFailure());
+            });
+        },error->privateFailure());
+    }
+
+    private void browseOrphanStaging(){
+        if(!privateUiReady()||confirmation!=null)return;
+        work((lease,screen,main)->{
+            check();
+            DeepSessionOrphanCleanup cleanup=DeepSessionAndroidStorage.orphanCleanup(owner);
+            List<String> names=cleanup==null?java.util.Collections.emptyList():cleanup.list();
+            check();return names;
+        },names->{
+            if(cancelRequested||!privateUiReady())return;
+            if(names.isEmpty()){status.setText(R.string.deep_session_cleanup_empty);return;}
+            final String[] choices=names.toArray(new String[0]);
+            AlertDialog chooser=new AlertDialog.Builder(owner).setTitle(R.string.deep_session_cleanup)
+                .setItems(choices,(d,w)->{
+                    if(confirmation!=d||!privateUiReady()||w<0||w>=choices.length)return;
+                    String selected=choices[w];d.dismiss();reviewOrphanStaging(selected);
+                }).setNegativeButton(R.string.cancel,null).create();
+            confirmation=chooser;chooser.setOnDismissListener(d->{if(confirmation==chooser)confirmation=null;});
+            chooser.show();secure(chooser);WorkbenchWindow.fitCompact(owner,chooser);
+        },error->privateFailure());
+    }
+    private void reviewOrphanStaging(String name){
+        if(!privateUiReady())return;
+        work((lease,screen,main)->{
+            check();
+            DeepSessionOrphanCleanup cleanup=DeepSessionAndroidStorage.orphanCleanup(owner);
+            if(cleanup==null)throw new IOException("Missing checkpoint directory");
+            DeepSessionOrphanCleanup.Review review=cleanup.inspect(name);
+            check();return review;
+        },review->{
+            if(cancelRequested||!privateUiReady())return;
+            confirm(R.string.deep_session_cleanup,s(R.string.deep_session_cleanup_notice)+"\n\n"+review.name+
+                    " · "+review.bytes+" B",()->{
+                if(!privateUiReady())return;
+                work((lease,screen,main)->{
+                    check();
+                    DeepSessionOrphanCleanup cleanup=DeepSessionAndroidStorage.orphanCleanup(owner);
+                    if(cleanup==null)throw new IOException("Missing checkpoint directory");
+                    check();cleanup.discardReviewed(review);return Boolean.TRUE;
+                },removed->{
+                    if(!eligible.getAsBoolean())return;
+                    status.setText(R.string.deep_session_cleanup_done);toast(R.string.deep_session_cleanup_done);
                 },error->privateFailure());
             });
         },error->privateFailure());

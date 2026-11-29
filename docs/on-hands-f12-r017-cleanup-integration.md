@@ -1,0 +1,3 @@
+# F12 r017 — reviewed staging cleanup integration
+
+AS host fixture PASS 29 checks. New cleanup entry uses the existing exclusive worker and private no-backup directory, selects an eligible abandoned numeric staging file, reviews its exact bounded ciphertext, and requires separate permanent-loss confirmation before locked discard. No automatic cleanup or deletion of committed sessions. Four labels in five locales, exact allowlist and host CI registration. Oversized, unknown, symlink or excessive entries remain untouched; actual Android staging naming and process death are unverified. Exact combined CI, Android UI and independent review NOT_RUN at creation. r016 validation must pass before new candidate activation.

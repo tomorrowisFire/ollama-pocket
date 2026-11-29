@@ -1492,4 +1492,8 @@
     <string name="deep_session_failed">私密会话操作失败。请在重试之前检查已保存的会话。</string>
     <string name="deep_session_model_mismatch">保存的模型不匹配</string>
     <string name="deep_session_model_notice">请先选择保存时使用的模型再恢复。不会自动切换模型。</string>
+    <string name="deep_session_cleanup">检查中断保存的临时文件</string>
+    <string name="deep_session_cleanup_empty">没有可清理的中断保存文件</string>
+    <string name="deep_session_cleanup_notice">仅永久删除选中的未完成加密临时文件？已保存的会话不会被删除。此操作无法撤销。</string>
+    <string name="deep_session_cleanup_done">已删除中断保存的临时文件</string>
 </resources>

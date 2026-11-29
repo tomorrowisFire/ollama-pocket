@@ -1492,4 +1492,8 @@
     <string name="deep_session_failed">비공개 세션 작업에 실패했습니다. 다시 시도하기 전에 저장 세션을 확인하세요.</string>
     <string name="deep_session_model_mismatch">저장된 모델이 일치하지 않습니다</string>
     <string name="deep_session_model_notice">복원하기 전에 저장 당시의 모델을 선택하세요. 모델을 자동으로 변경하지 않습니다.</string>
+    <string name="deep_session_cleanup">중단된 저장 임시파일 확인</string>
+    <string name="deep_session_cleanup_empty">정리 가능한 중단 저장 임시파일이 없습니다</string>
+    <string name="deep_session_cleanup_notice">선택한 미완료 암호화 임시파일만 영구 삭제할까요? 저장 완료된 세션은 삭제되지 않습니다. 이 작업은 되돌릴 수 없습니다.</string>
+    <string name="deep_session_cleanup_done">중단된 저장 임시파일을 삭제했습니다</string>
 </resources>

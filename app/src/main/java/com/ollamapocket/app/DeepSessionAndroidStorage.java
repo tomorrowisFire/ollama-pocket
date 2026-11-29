@@ -26,6 +26,17 @@ final class DeepSessionAndroidStorage {
             throw new IOException("Checkpoint directory unavailable");
         return new DeepSessionCheckpointCatalog(root);
     }
+    /** Reviewed staging cleanup uses the same private root, without creating a key or directory. */
+    static DeepSessionOrphanCleanup orphanCleanup(Context context)throws IOException{
+        if(context==null)throw new IllegalArgumentException("Checkpoint context");
+        File parent=context.getApplicationContext().getNoBackupFilesDir();
+        File root=new File(parent,DIRECTORY);
+        if(!root.exists())return null;
+        if(!root.isDirectory()||!root.getCanonicalFile().equals(root.getAbsoluteFile())||
+                !root.getCanonicalFile().getParentFile().equals(parent.getCanonicalFile()))
+            throw new IOException("Checkpoint directory unavailable");
+        return new DeepSessionOrphanCleanup(root);
+    }
     static synchronized DeepSessionCheckpointStore open(Context context,String workspace,
             boolean reviewedCreate)throws Exception{
         if(context==null||workspace==null||!workspace.matches("[a-f0-9]{32}"))

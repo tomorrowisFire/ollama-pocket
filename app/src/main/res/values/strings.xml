@@ -1492,4 +1492,8 @@
     <string name="deep_session_failed">Private session operation failed. Check the saved sessions before retrying.</string>
     <string name="deep_session_model_mismatch">Saved model does not match</string>
     <string name="deep_session_model_notice">Select the saved model before restoring. No model is switched automatically.</string>
+    <string name="deep_session_cleanup">Review interrupted-save files</string>
+    <string name="deep_session_cleanup_empty">No eligible interrupted-save files found</string>
+    <string name="deep_session_cleanup_notice">Permanently discard only the selected incomplete encrypted staging file? Saved session copies are not deleted. This action cannot be undone.</string>
+    <string name="deep_session_cleanup_done">Interrupted-save file discarded</string>
 </resources>
