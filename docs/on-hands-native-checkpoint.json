@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r024-quality-batch-candidate",
+  "revision": "F12-file-intake-r025-quality-followup-batch-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "5b6a46ec5c6a208415de6728090a76739e48e0aa",
+  "priorCandidate": "b8d47aa42239692ea81d9d5270e8652181fd3c4a",
   "modules": [
     {
       "stage": "A-text",
@@ -187,7 +187,11 @@
     {
       "stage": "AV-reviewed-code-typed-result-deep-action-benchmark-quality",
       "parent": "5b6a46ec5c6a208415de6728090a76739e48e0aa"
+    },
+    {
+      "stage": "AW-context-code-recovery-result-form-voice-cloud-benchmark-evidence-quality",
+      "parent": "b8d47aa42239692ea81d9d5270e8652181fd3c4a"
     }
   ],
-  "reason": "Authorized quality batch over verified r023. Isolated code-copy review and exact export; optional reviewed typed scalar result predicates with canonical output budget; three attached deep-screen action groups preserving all14 secondary routes; exact benchmark stream admission replacing numeric and content coercion. Cross-review repaired modal-dismiss header latching and impossible numeric result contracts; production Android API26 compatibility preserved. New targeted host fixtures and affected regressions pass locally with Java21 -source17 -target17, not --release17. Exact SHA FAST/FULL, six required jobs, matching artifacts and official push revalidation required before completion. No actual speed/RAM/thermal claims, no fabricated90 score, no source correctness/factual accuracy/external-action claims. Automation remains paused; physical Android tests and final independent release review NOT_RUN."
+  "reason": "Authorized cumulative quality follow-up over fully verified r024; official remains r023 pending cumulative gates. Exact local context preview, bounded explicit code-export draft recovery with fresh review, scalar result-authoring form, selected-language voice readiness, one-shot cloud dispatch/accounting and cause-specific recovery advice, strict persisted benchmark admission with same-source route explanation, and report-to-exact-source evidence review. Frozen A/B/C criteria recorded before each isolated edit; existing thresholds and release gates preserved. Local host fixtures use Java21 -source17 -target17, not --release17. Exact candidate FAST/FULL, six required jobs, matching artifacts and official push revalidation remain required. No actual speed, device UX, live-provider billing, factual accuracy, or target score claims. Automation remains paused; physical Android tests and final independent release reviews NOT_RUN."
 }

@@ -166,6 +166,7 @@ public final class MainActivity extends Activity {
     private boolean exportJson;
     // Explicit snapshot, deliberately not persisted in Activity state or preferences.
     private ArtifactFileExport artifactExportPending;
+    private CodeArtifactReviewUi.Export artifactCodeExportPending;
     private boolean artifactExportWriting;
     private AlertDialog artifactExportReview;
     private LinearLayout localChatContent,chatModeBar;
@@ -531,10 +532,12 @@ public final class MainActivity extends Activity {
         super.onWindowFocusChanged(focused);
         if(ads!=null)ads.onWindowFocus(focused);
         if(focused)refreshDeepMode();
+        if(focused)CodeArtifactReviewUi.resume(this);
     }
     @Override protected void onResume() {
         super.onResume();
         foreground=true;
+        ui.post(()->CodeArtifactReviewUi.resume(this));
         if(guestOnly)return;
         if(billing!=null)billing.resume();
         if(ads!=null){ads.resume();if(getPreferences(MODE_PRIVATE).getBoolean("welcome_v2_seen",false))ads.prepareConsent();}
@@ -556,7 +559,8 @@ public final class MainActivity extends Activity {
         }
     }
     @Override protected void onPause() {
-        CodeArtifactReviewUi.cancel(this);
+        CodeArtifactReviewUi.pause(this);
+        ModelBenchmark.cancelAutoReason(this);
         foreground=false;closeWorkbench();
         if(artifactExportReview!=null){artifactExportReview.dismiss();artifactExportReview=null;}
         VoiceModelsUi.cancel(this);
@@ -589,6 +593,8 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         CodeArtifactReviewUi.cancel(this);
+        ModelBenchmark.cancelAutoReason(this);
+        artifactCodeExportPending=null;
         artifactExportPending=null;
         visionPickerPending=false;pendingVisionUri=null;pendingDeepBatch=null;
         closeWorkbench();saveLocalDraft();
@@ -1400,16 +1406,16 @@ public final class MainActivity extends Activity {
             .setNegativeButton(R.string.close,null).create();
         Runnable[] actions={this::openProjectWorkspace,this::openKnowledgeWorkspace,this::openLocalAutomation,
             this::openCloud,this::chooseChatExport,this::showComputeChoiceDialog,
-            ()->fillStarter(getString(R.string.example_plan)),()->fillStarter(getString(R.string.example_code))};
+            ()->fillStarter(getString(R.string.example_plan)),()->fillStarter(getString(R.string.example_code)),this::showLocalContextPreview};
         int[] titles={R.string.project_workspace,R.string.knowledge_workspace,R.string.auto_title,
             R.string.api_manager_title,R.string.chat_export,R.string.compute_select,
-            R.string.workspace_starter_plan,R.string.workspace_starter_code};
+            R.string.workspace_starter_plan,R.string.workspace_starter_code,R.string.local_context_preview};
         int[] details={R.string.workbench_project_detail,R.string.workbench_knowledge_detail,R.string.workbench_automation_detail,
             R.string.workbench_api_detail,R.string.workbench_export_detail,R.string.workbench_compute_detail,
-            R.string.example_plan,R.string.example_code};
+            R.string.example_plan,R.string.example_code,R.string.local_context_preview_detail};
         OnHandGlyphs.Kind[] glyphs={OnHandGlyphs.Kind.PROJECT,OnHandGlyphs.Kind.KNOWLEDGE,OnHandGlyphs.Kind.FLOW,
             OnHandGlyphs.Kind.CLOUD,OnHandGlyphs.Kind.EXPORT,OnHandGlyphs.Kind.CHIP,
-            OnHandGlyphs.Kind.PLAN,OnHandGlyphs.Kind.CODE};
+            OnHandGlyphs.Kind.PLAN,OnHandGlyphs.Kind.CODE,OnHandGlyphs.Kind.DOC};
         int[] groups={R.string.workbench_work_group,R.string.workbench_chat_group,R.string.brand_quick_actions};
         for(int g=0;g<groups.length;g++){
             TextView section=text(getString(groups[g]),16,WHITE,true);
@@ -2075,7 +2081,8 @@ public final class MainActivity extends Activity {
             getString(R.string.compute_npu_candidate) :
             getString(R.string.compute_npu_unsupported);
         String[] options = {getString(R.string.compute_auto), getString(R.string.compute_cpu), gpuInfo, npuInfo};
-        int checked="cpu".equals(computePreference())?1:"gpu".equals(computePreference())?2:0;
+        final String reviewedModel=currentModel,reviewedMode=computePreference();
+        int checked="cpu".equals(reviewedMode)?1:"gpu".equals(reviewedMode)?2:0;
         showCompactSettingsDialog(new AlertDialog.Builder(this).setTitle(getString(R.string.compute_select))
             .setSingleChoiceItems(WorkbenchStyle.choiceRows(this,options,checked),checked,
                 (dialog, which) -> {
@@ -2094,6 +2101,11 @@ public final class MainActivity extends Activity {
                     if(control!=null)WorkbenchStyle.settingValue(control,getString(R.string.compute),computeChoiceLabel());
                     toast(getString(R.string.compute_saved));
                     dialog.dismiss();
+                }).setPositiveButton(R.string.bench_reason_title,(d,w)->{
+                    d.dismiss();
+                    if(!foreground||isUiBusy()||cloudMode||guestOnly||!java.util.Objects.equals(reviewedModel,currentModel))return;
+                    ModelBenchmark.showAutoReason(this,reviewedModel,reviewedMode,()->foreground&&!isFinishing()&&!isDestroyed()&&
+                        !isUiBusy()&&!cloudMode&&!guestOnly&&java.util.Objects.equals(reviewedModel,currentModel));
                 }).setNeutralButton(R.string.help,(d,w)->new AlertDialog.Builder(this).setMessage(R.string.compute_notice).setPositiveButton(R.string.ok,null).show()).setNegativeButton(getString(R.string.cancel), null));
     }
 
@@ -3980,6 +3992,36 @@ public final class MainActivity extends Activity {
             request.put(new JSONObject().put("role",item.role).put("content",item.content));
         return request;
     }
+    private void showLocalContextPreview(){
+        if(workbenchOpen()||guestOnly||cloudMode||isUiBusy()||!foreground||activeTab!=0||isFinishing()||isDestroyed())return;
+        if(deepMode){toast(getString(R.string.local_context_normal_only));return;}
+        if(!historyReadable||!ownsLoadedScope()){toast(getString(R.string.chat_history_invalid));return;}
+        if(currentModel.isEmpty()||!knownModels.contains(currentModel)){toast(getString(R.string.need_model));return;}
+        String draft=chatInput.getText().toString();
+        if(!ChatWorkspacePolicy.hasDraftText(draft)){toast(getString(R.string.local_context_enter_draft));return;}
+        final LocalContextPreview.Snapshot snapshot;final String selected;
+        try{
+            snapshot=LocalContextPreview.prepare(localMessages(history),draft);
+            selected=TransferReview.text(snapshot.messages,getString(R.string.chat_export_user),
+                getString(R.string.chat_export_assistant),getString(R.string.chat_export_other));
+        }catch(IllegalArgumentException invalid){toast(getString(R.string.chat_prompt_limit));return;}
+        LinearLayout body=column();body.setPadding(dp(16),dp(10),dp(16),dp(10));
+        ScrollView scroll=new ScrollView(this);scroll.setSaveEnabled(false);scroll.addView(body);
+        margin(text(currentModel+"\n"+getString(R.string.local_context_summary,snapshot.includedPairs,
+            snapshot.excludedStoredMessages,snapshot.characters)+"\n\n"+getString(R.string.local_context_snapshot_notice),13,MUTED,false),body,0,12);
+        TextView content=text(selected,14,WHITE,false);content.setAutoLinkMask(0);content.setTextIsSelectable(false);content.setSaveEnabled(false);
+        body.addView(content,lp(-1,-2));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(R.string.local_context_preview).setView(scroll)
+            .setNegativeButton(R.string.close,null).create();
+        workbenchDialog=dialog;
+        dialog.setOnDismissListener(d->{if(workbenchDialog==dialog)workbenchDialog=null;});
+        try{
+            if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.show();
+            if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            WorkbenchWindow.fit(this,dialog);
+        }catch(RuntimeException unavailable){closeWorkbench();toast(getString(R.string.busy));}
+    }
     private static String shortTitle(String prompt){
         return LocalChatLibrary.shortTitle(prompt);
     }
@@ -5016,6 +5058,22 @@ public final class MainActivity extends Activity {
         return foreground&&!guestOnly&&!isFinishing()&&!isDestroyed()&&activeTab==0&&!isUiBusy(projectModal)&&
             artifactExportPending==null&&!artifactExportWriting&&exportScope.isEmpty()&&guard.getAsBoolean();
     }
+    boolean codeArtifactReviewReady(){return artifactExportReview==null&&canExportArtifact();}
+    java.util.function.BooleanSupplier codeArtifactReviewGuard(){
+        final boolean reviewedCloud=cloudMode;
+        final String reviewedModel=currentModel,reviewedScope=loadedHistoryScope,reviewedKey=historyKey();
+        final CloudChatPanel reviewedPanel=cloudPanel;
+        final String reviewedCloudModel=cloudPanel==null?"":cloudPanel.selectedModelName();
+        // The unchanged source View additionally binds provider/conversation changes that rerender cloud answers.
+        return ()->!guestOnly&&activeTab==0&&!isFinishing()&&!isDestroyed()&&cloudMode==reviewedCloud&&
+            java.util.Objects.equals(reviewedModel,currentModel)&&
+            (reviewedCloud?cloudPanel==reviewedPanel&&java.util.Objects.equals(reviewedCloudModel,cloudPanel==null?"":cloudPanel.selectedModelName()):
+                java.util.Objects.equals(reviewedScope,loadedHistoryScope)&&java.util.Objects.equals(reviewedKey,historyKey()));
+    }
+    void requestCodeArtifactExport(ArtifactFileExport payload,CodeArtifactReviewUi.Export code){
+        if(code==null){toast(getString(R.string.artifact_file_export_invalid));return;}
+        requestArtifactExport(payload,code::bound,false,false,code);
+    }
     void requestArtifactExport(ArtifactFileExport payload){
         requestArtifactExport(payload,()->true,false,false);
     }
@@ -5024,23 +5082,35 @@ public final class MainActivity extends Activity {
         requestArtifactExport(payload,()->!cloudMode&&guard.getAsBoolean(),projectModal,true);
     }
     private void requestArtifactExport(ArtifactFileExport payload,java.util.function.BooleanSupplier guard,boolean projectModal,boolean workspace){
-        if(payload==null||artifactExportReview!=null||!canExportArtifact(projectModal,guard)){toast(getString(R.string.busy));return;}
+        requestArtifactExport(payload,guard,projectModal,workspace,null);
+    }
+    private void requestArtifactExport(ArtifactFileExport payload,java.util.function.BooleanSupplier guard,boolean projectModal,boolean workspace,CodeArtifactReviewUi.Export code){
+        if(payload==null||artifactExportReview!=null||!canExportArtifact(projectModal,guard)){
+            if(code!=null)code.reviewDismissed();toast(getString(R.string.busy));return;
+        }
         final String filename=payload.filename(Math.max(0L,System.currentTimeMillis()));
         AlertDialog review=new AlertDialog.Builder(this).setTitle(R.string.artifact_file_export_title)
             .setMessage(getString(workspace?R.string.workspace_file_export_notice:R.string.artifact_file_export_notice,filename,payload.size()))
             .setNegativeButton(R.string.cancel,null)
             .setPositiveButton(R.string.ok,(d,w)->{
                 if(artifactExportReview!=d||!canExportArtifact(projectModal,guard)){toast(getString(R.string.busy));return;}
-                artifactExportPending=payload;
+                if(code!=null&&!code.arm(payload)){toast(getString(R.string.artifact_file_export_expired));return;}
+                artifactExportPending=payload;artifactCodeExportPending=code;
                 try{
                     Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT);
                     picker.addCategory(Intent.CATEGORY_OPENABLE);picker.setType(payload.format.mime);
                     picker.putExtra(Intent.EXTRA_TITLE,filename);
                     startActivityForResult(picker,EXPORT_ARTIFACT);
-                }catch(RuntimeException e){artifactExportPending=null;toast(getString(R.string.chat_export_unavailable));}
+                }catch(RuntimeException e){
+                    artifactExportPending=null;artifactCodeExportPending=null;
+                    if(code!=null)code.launchFailed();toast(getString(R.string.chat_export_unavailable));
+                }
             }).create();
         artifactExportReview=review;
-        review.setOnDismissListener(d->{if(artifactExportReview==d)artifactExportReview=null;});
+        review.setOnDismissListener(d->{
+            if(artifactExportReview==d)artifactExportReview=null;
+            if(code!=null)code.reviewDismissed();
+        });
         if(review.getWindow()!=null)review.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         review.show();
         if(review.getWindow()!=null)review.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -5048,25 +5118,36 @@ public final class MainActivity extends Activity {
     }
     private void finishArtifactExport(int result,Intent data){
         final ArtifactFileExport payload=artifactExportPending;
-        artifactExportPending=null;
-        if(result!=RESULT_OK)return;
+        final CodeArtifactReviewUi.Export code=artifactCodeExportPending;
+        artifactExportPending=null;artifactCodeExportPending=null;
+        if(result!=RESULT_OK){if(code!=null)code.cancelled();return;}
         if(payload==null||guestOnly||isFinishing()||isDestroyed()||artifactExportWriting||
             data==null||data.getData()==null||!"content".equals(data.getData().getScheme())){
-            toast(getString(R.string.artifact_file_export_expired));return;
+            if(code!=null)code.cancelled();toast(getString(R.string.artifact_file_export_expired));return;
         }
+        if(code!=null&&!code.selected()){toast(getString(R.string.artifact_file_export_expired));return;}
         final Uri destination=data.getData();artifactExportWriting=true;
         try{
             io.execute(()->{
                 int message=R.string.artifact_file_export_failed;
-                try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
-                    payload.writeTo(out);
+                try{
+                    if(code!=null&&!code.mayWrite())throw new java.io.IOException("Code export receipt expired");
+                    try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+                        payload.writeTo(out);
+                    }
                     // Report success only after the provider stream has closed successfully.
                     message=R.string.artifact_file_export_done;
                 }catch(Exception e){message=R.string.artifact_file_export_failed;}
                 final int state=message;
-                ui.post(()->{artifactExportWriting=false;if(!isFinishing()&&!isDestroyed())toast(getString(state));});
+                ui.post(()->{
+                    artifactExportWriting=false;
+                    if(code!=null)code.written(state==R.string.artifact_file_export_done);
+                    if(!isFinishing()&&!isDestroyed())toast(getString(state));
+                });
             });
-        }catch(RuntimeException e){artifactExportWriting=false;toast(getString(R.string.artifact_file_export_failed));}
+        }catch(RuntimeException e){
+            artifactExportWriting=false;if(code!=null)code.written(false);toast(getString(R.string.artifact_file_export_failed));
+        }
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);

@@ -71,6 +71,9 @@ final class DocumentBatchUi {
     private int dp(int value){return Math.round(value*owner.getResources().getDisplayMetrics().density);}
     private void toast(int resource){Toast.makeText(owner,resource,Toast.LENGTH_SHORT).show();}
     private boolean visible(){return !closed&&!owner.isFinishing()&&!owner.isDestroyed()&&dialog!=null&&dialog.isShowing();}
+    private boolean reportReadable(){
+        return visible()&&!busy()&&result!=null&&analyzed!=null&&confirmation==null&&eligible.getAsBoolean();
+    }
     private void secure(AlertDialog d){if(d.getWindow()!=null)d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);}
     private LinearLayout column(){LinearLayout panel=new LinearLayout(owner);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(16),dp(12),dp(16),dp(12));return panel;}
     private TextView label(LinearLayout panel,String value,boolean selectable){
@@ -363,8 +366,9 @@ final class DocumentBatchUi {
             }
             catch(Exception e){toast(R.string.batch_export_failed);}
         });
-        viewReport=viewer.add(panel,R.string.batch_title,()->output.getText().toString(),
-            ()->visible()&&!busy()&&result!=null&&analyzed!=null&&confirmation==null&&eligible.getAsBoolean());
+        viewReport=viewer.addRelated(panel,R.string.batch_title,()->output.getText().toString(),
+            this::reportReadable,
+            R.string.batch_evidence_select,this::evidenceReview);
         viewReport.setEnabled(false);
         readReport=reading.add(panel,R.string.batch_title,()->output.getText().toString(),
             ()->visible()&&!busy()&&result!=null&&analyzed!=null&&confirmation==null&&eligible.getAsBoolean());
@@ -938,6 +942,71 @@ final class DocumentBatchUi {
         ScrollView scroll=new ScrollView(owner);scroll.addView(panel);
         AlertDialog d=new AlertDialog.Builder(owner).setTitle(R.string.batch_inspect_excerpt).setView(scroll).setPositiveButton(R.string.close,null).create();
         confirmation=d;d.setOnDismissListener(x->{if(confirmation==d)confirmation=null;});d.show();secure(d);WorkbenchWindow.fit(owner,d);
+    }
+    /** Called when the parent report viewer opens: later identical text cannot substitute a different report. */
+    private WorkspaceTextViewer.RelatedReview evidenceReview(){
+        final AlertDialog screen=dialog;
+        final DocumentEvidenceReview evidence=new DocumentEvidenceReview(screen,snapshot(),savedSessionId,savedSessionRevision);
+        return new WorkspaceTextViewer.RelatedReview(){
+            public boolean current(){
+                try{
+                    if(dialog==screen&&reportReadable()&&
+                            evidence.current(screen,snapshot(),savedSessionId,savedSessionRevision))return true;
+                }catch(RuntimeException invalid){ /* Revoked or no longer published report. */ }
+                evidence.close();return false;
+            }
+            public WorkspaceTextViewer.Child create(java.util.function.BooleanSupplier parentCurrent){
+                if(!parentCurrent.getAsBoolean()||!current())throw new IllegalArgumentException("Changed report evidence");
+                LinearLayout panel=column();
+                label(panel,s(R.string.batch_evidence_notice),false);
+                if(evidence.unlinkedReferences>0)
+                    label(panel,owner.getString(R.string.batch_evidence_unlinked,evidence.unlinkedReferences),false);
+                Spinner selector=new Spinner(owner);selector.setSaveEnabled(false);
+                List<String> labels=new ArrayList<>();
+                for(DocumentEvidenceReview.Entry entry:evidence.entries()){
+                    String value=entry.id+" · "+entry.name+" ["+(entry.start+1)+"–"+entry.end+"]";
+                    if(evidence.assessed)value+=" · "+s(entry.referenced?R.string.batch_citation_referenced:R.string.batch_citation_unreferenced);
+                    labels.add(value);
+                }
+                if(labels.isEmpty())label(panel,s(R.string.batch_evidence_empty),false);
+                selector.setAdapter(WorkbenchStyle.spinnerChoices(selector,labels.toArray(new String[0])));
+                OnHandGlyphs.spinner(selector);selector.setMinimumHeight(dp(48));
+                selector.setContentDescription(s(R.string.batch_evidence_select));
+                selector.setVisibility(labels.isEmpty()?View.GONE:View.VISIBLE);
+                panel.addView(selector,new LinearLayout.LayoutParams(-1,-2));
+                TextView range=label(panel,"",false);
+                label(panel,s(R.string.batch_extracted_excerpt),false);
+                TextView excerpt=label(panel,"",false);
+                label(panel,s(R.string.batch_generated_note),false);
+                TextView generated=label(panel,"",false);
+                ScrollView scroll=new ScrollView(owner);scroll.setSaveEnabled(false);scroll.addView(panel);
+                AlertDialog child=new AlertDialog.Builder(owner).setTitle(R.string.batch_evidence_select).setView(scroll)
+                    .setPositiveButton(R.string.close,null).create();
+                final boolean[] open={false};
+                Runnable clear=()->{range.setText("");excerpt.setText("");generated.setText("");};
+                Runnable update=()->{
+                    if(!open[0]||!child.isShowing())return;
+                    // Selection only changes this read-only child; popup focus return is not a prerequisite.
+                    if(!parentCurrent.getAsBoolean()||!current()){clear.run();child.dismiss();return;}
+                    int selected=selector.getSelectedItemPosition();
+                    if(selected<0||selected>=evidence.entries().size()){clear.run();return;}
+                    try{
+                        DocumentEvidenceReview.Entry entry=evidence.entries().get(selected);
+                        DocumentEvidenceReview.Evidence value=evidence.read(entry,screen,snapshot(),savedSessionId,savedSessionRevision);
+                        range.setText(labels.get(selected));excerpt.setText(value.excerpt);generated.setText(value.generated);
+                    }catch(RuntimeException invalid){evidence.close();clear.run();child.dismiss();}
+                };
+                selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+                    public void onItemSelected(android.widget.AdapterView<?> parent,View view,int position,long id){update.run();}
+                    public void onNothingSelected(android.widget.AdapterView<?> parent){clear.run();}
+                });
+                child.setOnShowListener(d->{open[0]=true;update.run();});
+                return new WorkspaceTextViewer.Child(child,()->{
+                    open[0]=false;selector.setOnItemSelectedListener(null);selector.setAdapter(null);clear.run();
+                });
+            }
+            public void close(){evidence.close();}
+        };
     }
     /** Choosing a template only edits the current draft; the existing start review remains mandatory. */
     private void chooseGoal(){

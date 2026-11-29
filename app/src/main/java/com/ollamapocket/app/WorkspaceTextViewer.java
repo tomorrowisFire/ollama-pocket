@@ -22,23 +22,44 @@ import java.util.function.Supplier;
 
 /** Foreground-only exact snapshot navigation. No persistence, inference or implicit transfer. */
 final class WorkspaceTextViewer {
+    interface RelatedReview {
+        boolean current();
+        Child create(BooleanSupplier current);
+        void close();
+    }
+    /** The viewer owns child lifetime; the provider owns only the read-only child content. */
+    static final class Child {
+        final AlertDialog dialog;
+        private Runnable cleanup;
+        Child(AlertDialog dialog,Runnable cleanup){
+            if(dialog==null||cleanup==null)throw new IllegalArgumentException("Related review child");
+            this.dialog=dialog;this.cleanup=cleanup;
+        }
+        void clear(){Runnable action=cleanup;cleanup=null;if(action!=null)action.run();}
+    }
     private final Activity owner;
     private Review active;
     WorkspaceTextViewer(Activity owner){this.owner=owner;}
     private int dp(int n){return Math.round(n*owner.getResources().getDisplayMetrics().density);}
     private void toast(int res){if(!owner.isFinishing()&&!owner.isDestroyed())Toast.makeText(owner,res,Toast.LENGTH_SHORT).show();}
     private boolean allowed(View anchor,BooleanSupplier guard){
-        try{return !owner.isFinishing()&&!owner.isDestroyed()&&anchor.isAttachedToWindow()&&anchor.isEnabled()&&guard.getAsBoolean();}
+        try{return !owner.isFinishing()&&!owner.isDestroyed()&&anchor.isAttachedToWindow()&&anchor.isShown()&&anchor.isEnabled()&&guard.getAsBoolean();}
         catch(RuntimeException e){return false;}
     }
     Button add(LinearLayout panel,int subject,Supplier<String> source,BooleanSupplier guard){
-        return add(panel,subject,source,guard,null,0,0);
+        return add(panel,subject,source,guard,null,0,0,0,null);
+    }
+    Button addRelated(LinearLayout panel,int subject,Supplier<String> source,BooleanSupplier guard,
+                      int relatedLabel,Supplier<RelatedReview> relatedFactory){
+        if(relatedLabel==0||relatedFactory==null)throw new IllegalArgumentException("Related review action");
+        return add(panel,subject,source,guard,null,0,0,relatedLabel,relatedFactory);
     }
     Button addMatch(LinearLayout panel,int subject,Supplier<String> source,BooleanSupplier guard,String literal,int start,int end){
         if(literal==null)throw new IllegalArgumentException("Missing match");
-        return add(panel,subject,source,guard,literal,start,end);
+        return add(panel,subject,source,guard,literal,start,end,0,null);
     }
-    private Button add(LinearLayout panel,int subject,Supplier<String> source,BooleanSupplier guard,String literal,int start,int end){
+    private Button add(LinearLayout panel,int subject,Supplier<String> source,BooleanSupplier guard,String literal,int start,int end,
+                       int relatedLabel,Supplier<RelatedReview> relatedFactory){
         Button b=new Button(owner);
         b.setText(literal==null?owner.getString(R.string.workspace_text_open,owner.getString(subject)):owner.getString(R.string.knowledge_inspect_match));
         WorkbenchStyle.button(owner,b,WorkbenchVisualPolicy.Role.SECONDARY);panel.addView(b,WorkbenchStyle.row(owner));
@@ -46,11 +67,16 @@ final class WorkspaceTextViewer {
             if(!allowed(b,guard)||!b.hasWindowFocus()){toast(R.string.busy);return;}
             final WorkspaceTextPolicy.Snapshot snapshot;
             final WorkspaceTextPolicy.Window initial;
+            RelatedReview related=null;
             try{
                 snapshot=WorkspaceTextPolicy.review(source.get());
                 initial=literal==null?snapshot.first():snapshot.atMatch(literal,start,end);
-            }catch(RuntimeException e){toast(R.string.workspace_text_invalid);return;}
-            cancel();Review next=new Review(b,subject,source,guard,snapshot,initial,literal);active=next;next.show();
+                if(relatedFactory!=null){
+                    related=relatedFactory.get();
+                    if(related==null||!related.current())throw new IllegalArgumentException("Changed related source");
+                }
+            }catch(RuntimeException e){if(related!=null)related.close();toast(R.string.workspace_text_invalid);return;}
+            cancel();Review next=new Review(b,subject,source,guard,snapshot,initial,literal,relatedLabel,related);active=next;next.show();
         });
         return b;
     }
@@ -62,6 +88,9 @@ final class WorkspaceTextViewer {
         final Supplier<String> source;
         final BooleanSupplier guard;
         final WorkspaceTextPolicy.Snapshot snapshot;
+        final int relatedLabel;
+        final RelatedReview related;
+        Child relatedChild;
         WorkspaceTextPolicy.Window current,lastMatch;
         String lastQuery="";
         AlertDialog dialog,confirmation;
@@ -75,13 +104,15 @@ final class WorkspaceTextViewer {
             public void onViewDetachedFromWindow(View v){dispose();}
         };
         Review(View anchor,int subject,Supplier<String> source,BooleanSupplier guard,WorkspaceTextPolicy.Snapshot snapshot,
-               WorkspaceTextPolicy.Window initial,String literal){
+               WorkspaceTextPolicy.Window initial,String literal,int relatedLabel,RelatedReview related){
             this.anchor=anchor;this.subject=subject;this.source=source;this.guard=guard;this.snapshot=snapshot;
+            this.relatedLabel=relatedLabel;this.related=related;
             current=initial;
             if(initial.hasMatch()){lastMatch=initial;lastQuery=literal;}
         }
         boolean alive(){
-            try{return !closed&&active==this&&allowed(anchor,guard)&&snapshot.matches(source.get())&&dialog!=null&&dialog.isShowing();}
+            try{return !closed&&active==this&&allowed(anchor,guard)&&snapshot.matches(source.get())&&
+                (related==null||related.current())&&dialog!=null&&dialog.isShowing();}
             catch(RuntimeException e){return false;}
         }
         boolean interactive(){
@@ -93,7 +124,10 @@ final class WorkspaceTextViewer {
         }
         Button button(LinearLayout panel,int label,Runnable action){
             Button b=new Button(owner);b.setText(label);WorkbenchStyle.button(owner,b,label);
-            b.setOnClickListener(v->{if(interactive())action.run();else if(!alive()){toast(R.string.workspace_text_changed);dispose();}});
+            b.setOnClickListener(v->{
+                if(!v.isAttachedToWindow()||!v.isShown()||!v.isEnabled())return;
+                if(interactive())action.run();else if(!alive()){toast(R.string.workspace_text_changed);dispose();}
+            });
             panel.addView(b,new LinearLayout.LayoutParams(-2,-2));return b;
         }
         LinearLayout actions(LinearLayout panel){
@@ -128,6 +162,7 @@ final class WorkspaceTextViewer {
             LinearLayout copies=actions(body);
             button(copies,R.string.workspace_text_copy_excerpt,()->copy(false));
             button(copies,R.string.workspace_text_copy_full,()->copy(true));
+            if(related!=null)button(actions(body),relatedLabel,this::openRelated);
             preview=text(body,14,false);preview.setTextIsSelectable(false);
             scroll=new ScrollView(owner);scroll.setSaveEnabled(false);scroll.addView(body);
             dialog=new AlertDialog.Builder(owner).setTitle(R.string.workspace_text_title).setView(scroll)
@@ -190,9 +225,35 @@ final class WorkspaceTextViewer {
                 });
             }catch(RuntimeException e){if(confirmation==d)confirmation=null;d.dismiss();toast(R.string.batch_export_failed);}
         }
+        void openRelated(){
+            if(related==null||!interactive())return;
+            final WorkspaceTextPolicy.Window reading=current,match=lastMatch;
+            final String search=lastQuery;
+            final int x=scroll.getScrollX(),y=scroll.getScrollY();
+            final Child child;
+            try{child=related.create(this::alive);}
+            catch(RuntimeException invalid){toast(R.string.workspace_text_changed);dispose();return;}
+            if(child==null){dispose();return;}
+            final AlertDialog d=child.dialog;relatedChild=child;confirmation=d;
+            d.setOnDismissListener(ignored->{
+                child.clear();if(relatedChild==child)relatedChild=null;
+                if(confirmation!=d)return;
+                confirmation=null;
+                if(!alive()){dispose();return;}
+                // The child never changes the page/search anchor. Restore only the same parent's viewport.
+                scroll.post(()->{
+                    if(alive()&&confirmation==null&&current==reading&&lastMatch==match&&lastQuery.equals(search))scroll.scrollTo(x,y);
+                });
+            });
+            try{secure(d);d.show();secure(d);WorkbenchWindow.fit(owner,d);}
+            catch(RuntimeException unavailable){child.clear();if(relatedChild==child)relatedChild=null;
+                if(confirmation==d)confirmation=null;d.dismiss();toast(R.string.workspace_text_changed);dispose();}
+        }
         void dispose(){
             if(closed)return;closed=true;if(active==this)active=null;
             anchor.removeOnAttachStateChangeListener(detach);
+            Child child=relatedChild;relatedChild=null;if(child!=null)child.clear();
+            if(related!=null)related.close();
             AlertDialog c=confirmation;confirmation=null;if(c!=null)c.dismiss();
             if(preview!=null)preview.setText("");if(query!=null)query.setText("");
             if(dialog!=null&&dialog.isShowing())dialog.dismiss();

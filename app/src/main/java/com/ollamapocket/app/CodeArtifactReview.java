@@ -65,7 +65,22 @@ final class CodeArtifactReview {
             if(!canExport())throw new IllegalArgumentException("Fresh review required");
             return reviewed.export(original,currentDraft);
         }
+        Copy copyForExport(String currentDraft,ArtifactFileExport expected){
+            if(expected==null||export(currentDraft)!=expected)
+                throw new IllegalArgumentException("Export review changed");
+            return new Copy(language,original,currentDraft);
+        }
         void close(){closed=true;revision++;reviewed=null;activeAttempt=null;draft="";}
+    }
+    /** Text only: no review approval, analysis token, output URI or export payload survives restoration. */
+    static final class Copy {
+        final String language,original,draft;
+        private Copy(String language,String original,String draft){
+            this.language=language;this.original=original;this.draft=draft;
+        }
+        Session restore(){
+            Session fresh=new Session(language,original);fresh.edited(draft);return fresh;
+        }
     }
     static final class Attempt {
         private final Session owner;

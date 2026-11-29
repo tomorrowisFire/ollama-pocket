@@ -63,6 +63,7 @@ on:
       - 'tests/DocumentBatchPolicyTest.java'
       - 'tests/DocumentRequestControlTest.java'
       - 'tests/DocumentBatchReportTest.java'
+      - 'tests/DocumentEvidenceReviewTest.java'
       - 'tests/DeepFollowUpPolicyTest.java'
       - 'tests/DeepDialogueExportTest.java'
       - 'tests/VoiceQueuePolicyTest.java'
@@ -81,6 +82,15 @@ on:
       - 'tests/NativeWhisperHostTest.java'
       - 'tests/VoiceInteractionPolicyTest.java'
       - 'tests/VoiceOfflinePolicyTest.java'
+      - 'tests/BenchmarkSampleProtocolTest.java'
+      - 'tests/WorkflowResultGateTest.java'
+      - 'tests/CodeArtifactReviewTest.java'
+      - 'tests/CodeExportRecoveryTest.java'
+      - 'tests/WorkflowResultFormTest.java'
+      - 'tests/BenchmarkRoutingIntegrationTest.java'
+      - 'tests/LocalContextPreviewTest.java'
+      - 'tests/CloudRequestLifecycleTest.java'
+      - 'tests/VoiceReadinessPolicyTest.java'
       - 'tests/VoiceContinuationTest.java'
       - 'tests/WorkspaceDictationPolicyTest.java'
       - 'tests/WorkspaceReadPolicyTest.java'
@@ -112,6 +122,7 @@ on:
       - 'tests/KnowledgeWorkGateTest.java'
       - 'tests/DocumentWorkGateTest.java'
       - 'tests/BenchmarkProfileTest.java'
+      - 'tests/BenchmarkDecisionReasonTest.java'
       - 'tests/PrivacyPolicyTest.java'
       - 'tests/RpcSocketRegistryTest.java'
       - 'scripts/fetch_test_json.sh'
@@ -311,6 +322,8 @@ jobs:
           java -cp /tmp/voice-tests com.ollamapocket.app.VoiceInteractionPolicyTest
           javac -d /tmp/voice-tests app/src/main/java/com/ollamapocket/app/VoiceOfflinePolicy.java tests/VoiceOfflinePolicyTest.java
           java -cp /tmp/voice-tests com.ollamapocket.app.VoiceOfflinePolicyTest
+          javac --release 17 -cp /tmp/voice-tests -d /tmp/voice-tests app/src/main/java/com/ollamapocket/app/NeuralTtsPolicy.java app/src/main/java/com/ollamapocket/app/VoiceReadinessPolicy.java tests/VoiceReadinessPolicyTest.java
+          java -cp /tmp/voice-tests com.ollamapocket.app.VoiceReadinessPolicyTest
           javac -d /tmp/voice-tests app/src/main/java/com/ollamapocket/app/NeuralVoicePolicy.java app/src/main/java/com/ollamapocket/app/VerifiedSpeechFiles.java tests/NeuralVoicePolicyTest.java
           java -cp /tmp/voice-tests com.ollamapocket.app.NeuralVoicePolicyTest
           javac -d /tmp/voice-tests app/src/main/java/com/ollamapocket/app/VoiceContinuation.java tests/VoiceContinuationTest.java
@@ -367,10 +380,25 @@ jobs:
           bash scripts/fetch_test_json.sh /tmp/cloud-stream-tests/json.jar
           javac -cp /tmp/cloud-stream-tests/json.jar -d /tmp/cloud-stream-tests app/src/main/java/com/ollamapocket/app/CloudApi.java app/src/main/java/com/ollamapocket/app/CloudHistory.java app/src/main/java/com/ollamapocket/app/PrivacyPolicy.java app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java tests/CloudStreamTest.java
           java -cp /tmp/cloud-stream-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.CloudStreamTest
+      - name: Test exact local context snapshot
+        run: |
+          mkdir -p /tmp/local-context-preview-tests
+          javac --release 17 -d /tmp/local-context-preview-tests app/src/main/java/com/ollamapocket/app/LocalChatTurns.java app/src/main/java/com/ollamapocket/app/LocalContextPreview.java tests/LocalContextPreviewTest.java
+          java -cp /tmp/local-context-preview-tests com.ollamapocket.app.LocalContextPreviewTest
+      - name: Test cloud request lifecycle, accounting and failure recovery integration
+        run: |
+          mkdir -p /tmp/cloud-lifecycle-tests
+          javac --release 17 -cp /tmp/cloud-stream-tests/json.jar -d /tmp/cloud-lifecycle-tests app/src/main/java/com/ollamapocket/app/CloudApi.java app/src/main/java/com/ollamapocket/app/CloudHistory.java app/src/main/java/com/ollamapocket/app/PrivacyPolicy.java app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java app/src/main/java/com/ollamapocket/app/CloudUsageLedger.java app/src/main/java/com/ollamapocket/app/CloudRequestLifecycle.java app/src/main/java/com/ollamapocket/app/CloudRequestAdvice.java app/src/main/java/com/ollamapocket/app/CloudFailureAdvice.java tests/CloudRequestLifecycleTest.java
+          java -cp /tmp/cloud-lifecycle-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.CloudRequestLifecycleTest
       - name: Test API provider dashboard and bounded usage accounting
         run: |
           javac -cp /tmp/cloud-stream-tests:/tmp/cloud-stream-tests/json.jar:/tmp/cloud-usage-tests -d /tmp/cloud-stream-tests app/src/main/java/com/ollamapocket/app/CloudProviderOverview.java tests/CloudProviderOverviewTest.java
           java -cp /tmp/cloud-stream-tests:/tmp/cloud-stream-tests/json.jar:/tmp/cloud-usage-tests com.ollamapocket.app.CloudProviderOverviewTest
+      - name: Exact completed evidence and report-owner review
+        run: |
+          mkdir -p /tmp/document-evidence-tests
+          javac --release 17 -cp /tmp/cloud-stream-tests/json.jar -d /tmp/document-evidence-tests app/src/main/java/com/ollamapocket/app/LocalChatTurns.java app/src/main/java/com/ollamapocket/app/AttachmentText.java app/src/main/java/com/ollamapocket/app/OfficeText.java app/src/main/java/com/ollamapocket/app/PdfExcerpt.java app/src/main/java/com/ollamapocket/app/OcrPolicy.java app/src/main/java/com/ollamapocket/app/DocumentWindow.java app/src/main/java/com/ollamapocket/app/DocumentBatchSchedule.java app/src/main/java/com/ollamapocket/app/DocumentCitationCoverage.java app/src/main/java/com/ollamapocket/app/DocumentBatchPolicy.java app/src/main/java/com/ollamapocket/app/DocumentBatchReport.java app/src/main/java/com/ollamapocket/app/DocumentEvidenceReview.java app/src/main/java/com/ollamapocket/app/WorkspaceTextPolicy.java tests/DocumentEvidenceReviewTest.java
+          java -cp /tmp/document-evidence-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.DocumentEvidenceReviewTest
       - name: Test document snapshot and structured report
         run: |
           javac -cp /tmp/attachment-tests:/tmp/cloud-stream-tests/json.jar -d /tmp/attachment-tests app/src/main/java/com/ollamapocket/app/DocumentBatchReport.java tests/DocumentBatchReportTest.java
@@ -427,6 +455,12 @@ jobs:
           mkdir -p /tmp/benchmark-sample-tests
           javac --release 17 -cp /tmp/cloud-stream-tests/json.jar -d /tmp/benchmark-sample-tests app/src/main/java/com/ollamapocket/app/BenchmarkStats.java app/src/main/java/com/ollamapocket/app/LocalChatTurns.java app/src/main/java/com/ollamapocket/app/LocalStreamCancellation.java app/src/main/java/com/ollamapocket/app/LocalInferenceStream.java app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java app/src/main/java/com/ollamapocket/app/BenchmarkSampleProtocol.java tests/BenchmarkSampleProtocolTest.java
           java -cp /tmp/benchmark-sample-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.BenchmarkSampleProtocolTest
+      - name: Test benchmark stream to strict profile and routing integration
+        run: |
+          cp="/tmp/benchmark-sample-tests:/tmp/cloud-stream-tests/json.jar"
+          javac --release 17 -cp "$cp" -d /tmp/benchmark-sample-tests app/src/main/java/com/ollamapocket/app/BenchmarkProfile.java tests/BenchmarkRoutingIntegrationTest.java tests/BenchmarkDecisionReasonTest.java
+          java -cp "$cp" com.ollamapocket.app.BenchmarkRoutingIntegrationTest
+          java -cp "$cp" com.ollamapocket.app.BenchmarkDecisionReasonTest
       - name: Test bounded local inference protocol
         run: |
           mkdir -p /tmp/local-stream-tests
@@ -447,12 +481,12 @@ jobs:
       - name: Test benchmark identity and engine routing policy
         run: |
           mkdir -p /tmp/benchmark-profile-tests
-          javac -cp /tmp/cloud-stream-tests/json.jar -d /tmp/benchmark-profile-tests app/src/main/java/com/ollamapocket/app/BenchmarkProfile.java app/src/main/java/com/ollamapocket/app/EngineLoadPolicy.java tests/BenchmarkProfileTest.java
+          javac -cp /tmp/cloud-stream-tests/json.jar -d /tmp/benchmark-profile-tests app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java app/src/main/java/com/ollamapocket/app/BenchmarkProfile.java app/src/main/java/com/ollamapocket/app/EngineLoadPolicy.java tests/BenchmarkProfileTest.java
           java -cp /tmp/benchmark-profile-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.BenchmarkProfileTest
       - name: Test resource advisor estimates and read-only recommendations
         run: |
           mkdir -p /tmp/resource-advice-tests
-          javac -cp /tmp/cloud-stream-tests/json.jar -d /tmp/resource-advice-tests app/src/main/java/com/ollamapocket/app/BenchmarkProfile.java app/src/main/java/com/ollamapocket/app/InferenceSafetyPolicy.java app/src/main/java/com/ollamapocket/app/OllamaLibrarySearch.java app/src/main/java/com/ollamapocket/app/ModelVariantCatalog.java app/src/main/java/com/ollamapocket/app/ModelGroupings.java app/src/main/java/com/ollamapocket/app/ModelResourceAdvice.java tests/ModelResourceAdviceTest.java
+          javac -cp /tmp/cloud-stream-tests/json.jar -d /tmp/resource-advice-tests app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java app/src/main/java/com/ollamapocket/app/BenchmarkProfile.java app/src/main/java/com/ollamapocket/app/InferenceSafetyPolicy.java app/src/main/java/com/ollamapocket/app/OllamaLibrarySearch.java app/src/main/java/com/ollamapocket/app/ModelVariantCatalog.java app/src/main/java/com/ollamapocket/app/ModelGroupings.java app/src/main/java/com/ollamapocket/app/ModelResourceAdvice.java tests/ModelResourceAdviceTest.java
           java -cp /tmp/resource-advice-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.ModelResourceAdviceTest
       - name: Test NNAPI classification and bounded diagnostic protocol
         shell: bash
@@ -518,13 +552,15 @@ jobs:
       - name: Test reviewed code copy and exact export
         run: |
           mkdir -p /tmp/code-review-tests
-          javac --release 17 -d /tmp/code-review-tests app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java app/src/main/java/com/ollamapocket/app/ProjectLineDiff.java app/src/main/java/com/ollamapocket/app/ArtifactFileExport.java app/src/main/java/com/ollamapocket/app/CodeArtifactReview.java tests/CodeArtifactReviewTest.java
+          javac --release 17 -d /tmp/code-review-tests app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java app/src/main/java/com/ollamapocket/app/ProjectLineDiff.java app/src/main/java/com/ollamapocket/app/ArtifactFileExport.java app/src/main/java/com/ollamapocket/app/CodeArtifactReview.java app/src/main/java/com/ollamapocket/app/CodeExportRecovery.java tests/CodeArtifactReviewTest.java tests/CodeExportRecoveryTest.java
           java -cp /tmp/code-review-tests com.ollamapocket.app.CodeArtifactReviewTest
+          java -cp /tmp/code-review-tests com.ollamapocket.app.CodeExportRecoveryTest
       - name: Test integrated reviewed local profile and durable branch execution
         run: |
           mkdir -p /tmp/reviewed-execution-tests
-          javac --release 17 -cp /tmp/cloud-stream-tests/json.jar -d /tmp/reviewed-execution-tests app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java app/src/main/java/com/ollamapocket/app/AgentProfile.java app/src/main/java/com/ollamapocket/app/ReviewedLocalPolicy.java app/src/main/java/com/ollamapocket/app/WorkflowBranchPlan.java app/src/main/java/com/ollamapocket/app/ProjectTransactions.java app/src/main/java/com/ollamapocket/app/WorkflowAttemptStore.java app/src/main/java/com/ollamapocket/app/WorkflowResultGate.java app/src/main/java/com/ollamapocket/app/BranchWorkflowRun.java tests/WorkflowResultGateTest.java tests/ReviewedExecutionIntegrationTest.java tests/BranchRetainedOutputTest.java app/src/main/java/com/ollamapocket/app/AutomationDraftForms.java tests/AutomationDraftFormsTest.java
+          javac --release 17 -cp /tmp/cloud-stream-tests/json.jar -d /tmp/reviewed-execution-tests app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java app/src/main/java/com/ollamapocket/app/AgentProfile.java app/src/main/java/com/ollamapocket/app/ReviewedLocalPolicy.java app/src/main/java/com/ollamapocket/app/WorkflowBranchPlan.java app/src/main/java/com/ollamapocket/app/ProjectTransactions.java app/src/main/java/com/ollamapocket/app/WorkflowAttemptStore.java app/src/main/java/com/ollamapocket/app/WorkflowResultGate.java app/src/main/java/com/ollamapocket/app/WorkflowResultForm.java app/src/main/java/com/ollamapocket/app/BranchWorkflowRun.java tests/WorkflowResultGateTest.java tests/WorkflowResultFormTest.java tests/ReviewedExecutionIntegrationTest.java tests/BranchRetainedOutputTest.java app/src/main/java/com/ollamapocket/app/AutomationDraftForms.java tests/AutomationDraftFormsTest.java
           java -cp /tmp/reviewed-execution-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.WorkflowResultGateTest
+          java -cp /tmp/reviewed-execution-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.WorkflowResultFormTest
           java -cp /tmp/reviewed-execution-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.ReviewedExecutionIntegrationTest
           java -cp /tmp/reviewed-execution-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.BranchRetainedOutputTest
           java -cp /tmp/reviewed-execution-tests:/tmp/cloud-stream-tests/json.jar com.ollamapocket.app.AutomationDraftFormsTest

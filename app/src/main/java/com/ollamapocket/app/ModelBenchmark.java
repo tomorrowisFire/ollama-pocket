@@ -59,6 +59,8 @@ public final class ModelBenchmark {
     private volatile boolean canceled;
     private volatile Thread worker;
     private volatile HttpURLConnection activeConnection;
+    private static AutoReasonReview autoReasonReview;
+    private static final java.util.concurrent.atomic.AtomicBoolean AUTO_REASON_QUERY=new java.util.concurrent.atomic.AtomicBoolean();
 
     private static final class Sample {
         double promptTps;
@@ -472,10 +474,134 @@ public final class ModelBenchmark {
         return BenchmarkProfile.read(raw,model,digest,runtime,System.currentTimeMillis());
     }
     static String measuredAutoRoute(Context context,String model){
+        return measuredAutoDecision(context,model).route;
+    }
+    /** Worker only: both inference and the explicit read-only explanation use this exact lookup. */
+    static BenchmarkProfile.Decision measuredAutoDecision(Context context,String model){
         try{
             String raw=context.getSharedPreferences("ai_pocket_bench",Context.MODE_PRIVATE).getString("routing_"+model,null);
-            return BenchmarkProfile.measuredRoute(raw,model,()->runtimeIdentity(context),()->modelDigest(context,model),System::currentTimeMillis);
-        }catch(RuntimeException e){return null;}
+            return BenchmarkProfile.measuredDecision(raw,model,()->runtimeIdentity(context),()->modelDigest(context,model),System::currentTimeMillis);
+        }catch(RuntimeException e){return BenchmarkProfile.unavailable(model);}
+    }
+    /** UI-thread lifecycle hook. A canceled metadata lookup may finish, but cannot republish its window. */
+    static void cancelAutoReason(Activity owner){
+        AutoReasonReview current=autoReasonReview;if(current!=null&&current.owner==owner)current.close();
+    }
+    static void showAutoReason(Activity owner,String model,String selectedMode,java.util.function.BooleanSupplier eligible){
+        if(owner==null||owner.isFinishing()||owner.isDestroyed()||eligible==null||!eligible.getAsBoolean())return;
+        if(model==null||model.isEmpty()||selectedMode==null){
+            android.widget.Toast.makeText(owner,R.string.test_need_model,android.widget.Toast.LENGTH_SHORT).show();return;
+        }
+        AutoReasonReview old=autoReasonReview;if(old!=null)old.close();
+        if(!AUTO_REASON_QUERY.compareAndSet(false,true)){
+            android.widget.Toast.makeText(owner,R.string.busy,android.widget.Toast.LENGTH_SHORT).show();return;
+        }
+        AutoReasonReview next=null;
+        try{next=new AutoReasonReview(owner,model,selectedMode,eligible);autoReasonReview=next;next.show();}
+        catch(RuntimeException|OutOfMemoryError failure){
+            AUTO_REASON_QUERY.set(false);if(next!=null)next.close();
+            android.widget.Toast.makeText(owner,R.string.bench_reason_metadata,android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+    private static int autoReasonLabel(BenchmarkProfile.Reason reason){
+        switch(reason){
+            case NO_PROFILE:return R.string.bench_reason_no_profile;
+            case INVALID_PROFILE:return R.string.bench_reason_invalid;
+            case INCOMPLETE_COMPARISON:return R.string.bench_reason_incomplete;
+            case MODEL_MISMATCH:return R.string.bench_reason_model;
+            case EXPIRED:return R.string.bench_reason_expired;
+            case CLOCK:return R.string.bench_reason_clock;
+            case CPU_UNSAFE:return R.string.bench_reason_cpu_unsafe;
+            case CPU_THERMAL_UNKNOWN:return R.string.bench_reason_cpu_thermal;
+            case GPU_THERMAL_UNKNOWN:return R.string.bench_reason_gpu_thermal;
+            case GPU_RESOURCES:return R.string.bench_reason_gpu_resources;
+            case GPU_GAIN:return R.string.bench_reason_gpu_gain;
+            case GPU_TTFT:return R.string.bench_reason_gpu_ttft;
+            case GPU_SELECTED:return R.string.bench_reason_gpu_selected;
+            case RUNTIME_MISMATCH:return R.string.bench_reason_runtime;
+            case MODEL_DIGEST_MISMATCH:return R.string.bench_reason_digest;
+            default:return R.string.bench_reason_metadata;
+        }
+    }
+    private static String autoReasonText(Context context,BenchmarkProfile.Decision value){
+        String title=value.route==null?context.getString(R.string.bench_reason_held):
+            context.getString(R.string.bench_reason_route,value.route.toUpperCase(Locale.ROOT));
+        StringBuilder text=new StringBuilder(title).append("\n\n").append(context.getString(autoReasonLabel(value.reason)));
+        java.text.DateFormat date=java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.MEDIUM,
+            context.getResources().getConfiguration().getLocales().get(0));
+        if(value.measuredAt>0)text.append("\n\n").append(context.getString(R.string.bench_reason_measured,date.format(new Date(value.measuredAt))));
+        if(value.checkedAt>0)text.append("\n").append(context.getString(R.string.bench_reason_checked,date.format(new Date(value.checkedAt))));
+        return text.toString();
+    }
+    /** Owns only a read-only dialog and one bounded metadata query, never an engine or benchmark run. */
+    private static final class AutoReasonReview {
+        final Activity owner;
+        final Context app;
+        final String model,mode;
+        final java.util.function.BooleanSupplier eligible;
+        volatile boolean closed;
+        volatile android.content.SharedPreferences watchedPreferences;
+        Thread worker;
+        AlertDialog dialog;
+        final android.content.SharedPreferences.OnSharedPreferenceChangeListener changed;
+        AutoReasonReview(Activity owner,String model,String mode,java.util.function.BooleanSupplier eligible){
+            this.owner=owner;this.app=owner.getApplicationContext();this.model=model;this.mode=mode;this.eligible=eligible;
+            changed=(preferences,key)->{if(key==null||"compute_preference".equals(key))owner.runOnUiThread(this::close);};
+        }
+        void show(){
+            LinearLayout panel=new LinearLayout(owner);panel.setOrientation(LinearLayout.VERTICAL);
+            int pad=(int)(16*owner.getResources().getDisplayMetrics().density);panel.setPadding(pad,pad,pad,pad);
+            TextView notice=new TextView(owner);notice.setSaveEnabled(false);notice.setAutoLinkMask(0);
+            notice.setText(owner.getString(R.string.model_label)+": "+model+"\n\n"+owner.getString(R.string.bench_reason_notice));
+            WorkbenchStyle.label(owner,notice,14,false,false);panel.addView(notice,WorkbenchStyle.row(owner));
+            ProgressBar spinner=new ProgressBar(owner);panel.addView(spinner,WorkbenchStyle.row(owner));
+            TextView status=new TextView(owner);status.setSaveEnabled(false);status.setAutoLinkMask(0);
+            status.setText(R.string.bench_reason_loading);status.setAccessibilityLiveRegion(android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            WorkbenchStyle.label(owner,status,14,false,false);panel.addView(status,WorkbenchStyle.row(owner));
+            ScrollView scroll=new ScrollView(owner);scroll.setSaveEnabled(false);scroll.addView(panel);
+            dialog=new AlertDialog.Builder(owner).setTitle(R.string.bench_reason_title).setView(scroll)
+                .setNegativeButton(R.string.close,null).create();
+            dialog.setOnDismissListener(d->close());
+            if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.show();
+            if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            WorkbenchWindow.fit(owner,dialog);
+            worker=new Thread(()->{
+                BenchmarkProfile.Decision answer=null;
+                android.content.SharedPreferences preferences=null;
+                try{
+                    if(closed||Thread.currentThread().isInterrupted())return;
+                    // Obtain/read preferences on the worker; the listener only invalidates ownership.
+                    preferences=owner.getPreferences(Context.MODE_PRIVATE);
+                    watchedPreferences=preferences;preferences.registerOnSharedPreferenceChangeListener(changed);
+                    if(closed||Thread.currentThread().isInterrupted())return;
+                    if(mode.equals(preferences.getString("compute_preference","auto")))answer=measuredAutoDecision(app,model);
+                    // A preference change while metadata was read cannot publish the old inspection.
+                    if(!mode.equals(preferences.getString("compute_preference","auto")))answer=null;
+                }catch(RuntimeException|OutOfMemoryError failure){answer=BenchmarkProfile.unavailable(model);}
+                finally{
+                    AUTO_REASON_QUERY.set(false);
+                    if(closed&&preferences!=null)preferences.unregisterOnSharedPreferenceChangeListener(changed);
+                }
+                final BenchmarkProfile.Decision result=answer;
+                owner.runOnUiThread(()->{
+                    worker=null;
+                    if(closed||autoReasonReview!=this||owner.isFinishing()||owner.isDestroyed()||
+                            dialog==null||!dialog.isShowing()||!eligible.getAsBoolean()||result==null){close();return;}
+                    // Do not require the parent Activity window to have focus: a dialog owns focus.
+                    spinner.setVisibility(android.view.View.GONE);status.setText(autoReasonText(owner,result));
+                });
+            },"onhand-auto-reason");
+            worker.start();
+        }
+        void close(){
+            if(closed)return;
+            closed=true;if(autoReasonReview==this)autoReasonReview=null;
+            Thread current=worker;if(current!=null)current.interrupt();
+            android.content.SharedPreferences preferences=watchedPreferences;watchedPreferences=null;
+            if(preferences!=null)preferences.unregisterOnSharedPreferenceChangeListener(changed);
+            AlertDialog shown=dialog;dialog=null;if(shown!=null&&shown.isShowing())shown.dismiss();
+        }
     }
     private static BenchmarkProfile.Measurement measurement(EngineResult e){
         if(!e.valid())return null;
@@ -483,12 +609,10 @@ public final class ModelBenchmark {
         catch(IllegalArgumentException ignored){return null;}
     }
 
-    private Report run(Context context, String model, boolean compare, Progress progress) {
+    private Report run(Context context,String model,boolean compare,String selected,Progress progress) {
         worker=Thread.currentThread();
         Report report=new Report(model);
         String digest=modelDigest(context,model),runtime=runtimeIdentity(context);
-        String selected=context.getSharedPreferences("MainActivity",Context.MODE_PRIVATE)
-                .getString("compute_preference","auto");
         List<String> modes=new ArrayList<>();
         if(compare) modes.addAll(Arrays.asList("cpu","gpu","cooperative"));
         else modes.add("cooperative".equals(selected) ? "cooperative" :
@@ -598,7 +722,8 @@ public final class ModelBenchmark {
                         Report report=null;
                         String failure=null;
                         try {
-                            report=bench.run(activity.getApplicationContext(),model,which==0,
+                            String selected=activity.getPreferences(Context.MODE_PRIVATE).getString("compute_preference","auto");
+                            report=bench.run(activity.getApplicationContext(),model,which==0,selected,
                                     message->activity.runOnUiThread(()->{
                                         if(dialog.isShowing())status.setText(message+"\n" +
                                             activity.getString(R.string.bench_repeat_note,TOKENS,REPEATS));

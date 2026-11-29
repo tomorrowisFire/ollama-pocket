@@ -23,6 +23,7 @@ final class CloudChatPanel extends LinearLayout {
     private final CloudKeyVault vault;
     private final TextView endpoint,status,usageSummary;
     private final CloudUsageLedger ledger=new CloudUsageLedger();
+    private final CloudRequestLifecycle requestLifecycle=new CloudRequestLifecycle(ledger);
     private final java.util.EnumMap<CloudApi.Provider,Profile> profiles=new java.util.EnumMap<>(CloudApi.Provider.class);
     private static final class Profile {
         final String model,address;final double in,out,budget;
@@ -74,7 +75,10 @@ final class CloudChatPanel extends LinearLayout {
     private final Runnable followTask=this::followIfCurrent;
     private long followTicket;
     private final EditText prompt;
-    private final Button send,stop,settings,conversations;
+    private final Button send,stop,settings,conversations,troubleshoot;
+    private final CloudFailureAdvice.Session failureAdvice=new CloudFailureAdvice.Session();
+    private CloudFailureAdvice.Ticket failureTicket;
+    private AlertDialog failureDialog;
     private final LinearLayout header,composer,composerActions;
     private final Button back;
     private Boolean stackedHeader,stackedComposer,compactHeight;
@@ -173,6 +177,9 @@ final class CloudChatPanel extends LinearLayout {
         status=new TextView(owner);WorkbenchStyle.label(owner,status,12,false,false);status.setPadding(dp(4),dp(3),dp(4),dp(3));
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         addView(status,new LayoutParams(-1,-2));
+        troubleshoot=button(R.string.cloud_failure_help);WorkbenchStyle.button(owner,troubleshoot,R.string.cloud_failure_help);
+        troubleshoot.setVisibility(GONE);addView(troubleshoot,WorkbenchStyle.row(owner));
+        troubleshoot.setOnClickListener(v->{if(v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()&&v.hasWindowFocus())showFailureAdvice();});
         composer=new LinearLayout(owner);composer.setOrientation(HORIZONTAL);
         composer.setGravity(android.view.Gravity.CENTER_VERTICAL);
         WorkbenchStyle.composerSurface(owner,composer,false);
@@ -203,6 +210,7 @@ final class CloudChatPanel extends LinearLayout {
         if(closed)return;
         for(Button button:new Button[]{back,settings,conversations})WorkbenchStyle.navigationRow(owner,button);
         WorkbenchStyle.quickAction(owner,latest);
+        WorkbenchStyle.button(owner,troubleshoot,R.string.cloud_failure_help);
         WorkbenchStyle.composerSurface(owner,composer,prompt.hasFocus());
         WorkbenchStyle.composerInput(owner,prompt);
         WorkbenchStyle.composerAction(owner,send,true);
@@ -264,6 +272,7 @@ final class CloudChatPanel extends LinearLayout {
     String selectedModelName(){return model;}
     void activate(){if(closed)return;active=true;owner.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);restoreDraft();render();}
     void pause(){
+        clearFailureAdvice();
         rememberDraft();active=false;
         viewportPolicy.invalidate();scroll.removeCallbacks(followTask);
         if(actionDialog!=null){actionDialog.dismiss();actionDialog=null;}
@@ -286,7 +295,7 @@ final class CloudChatPanel extends LinearLayout {
     private void showAction(AlertDialog dialog){
         if(actionDialog!=null)actionDialog.dismiss();
         actionDialog=dialog;
-        dialog.setOnDismissListener(d->{if(actionDialog==dialog)actionDialog=null;});
+        dialog.setOnDismissListener(d->{if(actionDialog==dialog)actionDialog=null;if(failureDialog==dialog)failureDialog=null;});
         dialog.show();
         if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         WorkbenchWindow.fit(owner,dialog);
@@ -300,6 +309,7 @@ final class CloudChatPanel extends LinearLayout {
     }
     private void render(){render(true);}
     private void render(boolean resetPosition){
+        clearFailureAdvice();
         if(resetPosition)viewportPolicy.reset();else viewportPolicy.invalidate();
         scroll.removeCallbacks(followTask);
         int priorY=scroll.getScrollY();
@@ -667,6 +677,47 @@ final class CloudChatPanel extends LinearLayout {
         busy=b;send.setEnabled(!b);send.setVisibility(b?GONE:VISIBLE);
         stop.setEnabled(b);stop.setVisibility(b?VISIBLE:GONE);
         settings.setEnabled(!b);prompt.setEnabled(!b);conversations.setEnabled(!b&&!model.isEmpty());
+        troubleshoot.setEnabled(!b);
+    }
+    private void clearFailureAdvice(){
+        failureAdvice.clear();failureTicket=null;troubleshoot.setVisibility(GONE);
+        AlertDialog old=failureDialog;failureDialog=null;if(old!=null)old.dismiss();
+    }
+    private boolean failureAdviceReady(){return active&&!closed&&!busy&&isAttachedToWindow()&&isShown()&&!owner.isFinishing()&&!owner.isDestroyed();}
+    private boolean failureAdviceCurrent(CloudFailureAdvice.Ticket ticket){
+        return failureAdvice.available(ticket,provider,model,history,scope(provider),serial,failureAdviceReady());
+    }
+    private void rememberFailure(CloudFailureAdvice.Cause cause,CloudApi.Provider p,String id,CloudHistory.Session session,long revision,int request){
+        if(request!=serial||!current(p,id,session,revision))return;
+        failureTicket=failureAdvice.record(cause,p,id,session,revision,request);
+        troubleshoot.setVisibility(VISIBLE);troubleshoot.setEnabled(true);
+    }
+    private int failureAdviceLabel(CloudFailureAdvice.Cause cause){
+        switch(cause){
+            case AUTH:return R.string.cloud_failure_auth_advice;
+            case RATE:return R.string.cloud_failure_rate_advice;
+            case PROVIDER:return R.string.cloud_failure_provider_advice;
+            case TIMEOUT:return R.string.cloud_failure_timeout_advice;
+            case INCOMPLETE:return R.string.cloud_failure_incomplete_advice;
+            case CONNECTION:return R.string.cloud_failure_connection_advice;
+            default:return R.string.cloud_failure_other_advice;
+        }
+    }
+    private void showFailureAdvice(){
+        final CloudFailureAdvice.Ticket reviewed=failureTicket;
+        if(!failureAdviceCurrent(reviewed)){clearFailureAdvice();return;}
+        boolean auth=CloudFailureAdvice.action(reviewed.cause)==CloudFailureAdvice.Action.SETTINGS;
+        AlertDialog dialog=new AlertDialog.Builder(owner).setTitle(R.string.cloud_failure_help)
+            .setMessage(getResources().getString(failureAdviceLabel(reviewed.cause))+"\n\n"+getResources().getString(R.string.cloud_failure_review_notice))
+            .setNegativeButton(R.string.close,null)
+            .setPositiveButton(auth?R.string.cloud_failure_settings:R.string.cloud_failure_review,(d,w)->{
+                if(actionDialog!=d||failureDialog!=d||failureDialog.getWindow()==null||
+                        !failureDialog.getWindow().getDecorView().hasWindowFocus()||!failureAdviceCurrent(reviewed)){clearFailureAdvice();return;}
+                d.dismiss();
+                failureAdvice.perform(reviewed,provider,model,history,scope(provider),serial,failureAdviceReady(),
+                    ()->{clearFailureAdvice();configure();},()->{clearFailureAdvice();prepareSend();});
+            }).create();
+        failureDialog=dialog;showAction(dialog);
     }
     private String routeText(CloudApi.Provider p,String id,String destination){
         return getResources().getString(R.string.api_manager_route,p.title,id,destination,
@@ -705,6 +756,7 @@ final class CloudChatPanel extends LinearLayout {
     }
     private void prepareSend(){
         if(busy||!active||closed)return;
+        clearFailureAdvice();
         final String q=prompt.getText().toString().trim();if(q.isEmpty())return;
         if(model.isEmpty()||(provider.remote()?pcAddress.isEmpty():token.isEmpty())){toast(R.string.cloud_key_needed);configure();return;}
         final CloudApi.Provider p=provider;final String id=model;final CloudHistory.Session s=session();
@@ -753,41 +805,50 @@ final class CloudChatPanel extends LinearLayout {
             }).create());
     }
     private void request(CloudApi.Provider p,String id,String apiKey,String q,CloudHistory.Session s,long revision,List<CloudHistory.Message> messages){
+        clearFailureAdvice();
         final String ledgerScope=usageScope(p);final double ir=p.remote()?-1:inputRate,or=p.remote()?-1:outputRate;
+        final CloudRequestLifecycle.Attempt attempt=requestLifecycle.prepare(ledgerScope,ir,or);
+        if(attempt==null){toast(R.string.api_overview_ledger_full);return;}
         s.draft(q);int request=++serial;viewportPolicy.reset();setBusy(true);status.setText(R.string.thinking);
         TextView question=conversationText(true,false);question.setText(q);transcript.addView(question,new LayoutParams(-1,-2));
         TextView partial=conversationText(false,true);transcript.addView(partial,new LayoutParams(-1,-2));
         try{activeRequest=io.submit(()->{
             HttpURLConnection c=null;CloudApi.Reply result=null;int err=R.string.cloud_fail;
+            CloudFailureAdvice.Cause cause=CloudFailureAdvice.Cause.OTHER;
             try{
                 if(closed||request!=serial||Thread.currentThread().isInterrupted())return;
                 c=p.remote()?CloudApi.remoteConnection(p,apiKey,true):CloudApi.connection(p,apiKey);connection=c;
                 if(closed||request!=serial||Thread.currentThread().isInterrupted())return;
-                result=CloudApi.streamReply(p,c,id,messages,value->owner.runOnUiThread(()->{if(!closed&&active&&request==serial){partial.setText(value);scheduleFollow();}}));
-            }catch(Exception e){err=errorLabel(e);}finally{disconnect(c);if(connection==c)connection=null;}
-            CloudApi.Reply output=result;final int failure=err;
+                if(!requestLifecycle.dispatch(attempt))return;
+                result=CloudApi.streamReply(p,c,id,messages,value->owner.runOnUiThread(()->{if(!closed&&active&&request==serial&&requestLifecycle.acceptsPartial(attempt)){partial.setText(value);scheduleFollow();}}));
+            }catch(Exception e){err=errorLabel(e);cause=CloudFailureAdvice.classify(e);}finally{disconnect(c);if(connection==c)connection=null;}
+            CloudApi.Reply output=result;final int failure=err;final CloudFailureAdvice.Cause failureCause=cause;
             owner.runOnUiThread(()->{
                 if(closed||request!=serial||!active)return;
+                if(!requestLifecycle.finish(attempt,output==null?-1:output.inputTokens,output==null?-1:output.outputTokens))return;
                 activeRequest=null;setBusy(false);
                 // Account to the reviewed route even if its history changed.
-                ledger.record(ledgerScope,output==null?-1:output.inputTokens,output==null?-1:output.outputTokens,ir,or);
                 if(!current(p,id,s,revision)){status.setText(R.string.cloud_context_changed);return;}
                 if(output==null){String recovered=partial.getText().toString();render(false);prompt.setText(q);
                     if(!recovered.trim().isEmpty()){TextView fragment=conversationText(false,true);fragment.setText(getResources().getString(R.string.chat_stream_incomplete)+"\n\n"+recovered);transcript.addView(fragment,new LayoutParams(-1,-2));}
-                    status.setText(getResources().getString(failure)+"\n"+getResources().getString(R.string.chat_draft_recovered)+"\n"+getResources().getString(R.string.cloud_cancel_cost));return;}
+                    status.setText(getResources().getString(failure)+"\n"+getResources().getString(R.string.chat_draft_recovered)+"\n"+getResources().getString(R.string.cloud_cancel_cost));
+                    rememberFailure(failureCause,p,id,s,revision,request);return;}
                 try{s.complete(q,output.text);prompt.setText("");status.setText(usageLabel(output));render(false);}
                 catch(IllegalArgumentException e){status.setText(R.string.cloud_fail);}
             });
         });}catch(java.util.concurrent.RejectedExecutionException unavailable){
+            requestLifecycle.finish(attempt,-1,-1);
             activeRequest=null;setBusy(false);render(false);prompt.setText(q);status.setText(R.string.cloud_fail);
+            rememberFailure(CloudFailureAdvice.Cause.OTHER,p,id,s,revision,request);
         }
     }
     private void cancel(){
-        if(busy)ledger.record(usageScope(provider),-1,-1,-1,-1);
+        CloudRequestLifecycle.Cancellation cancellation=requestLifecycle.cancel();
         serial++;
         java.util.concurrent.Future<?> task=activeRequest;activeRequest=null;
         if(task!=null)task.cancel(true);
         disconnectAsync(connection);
-        setBusy(false);render(false);status.setText(R.string.cloud_cancel_cost);
+        setBusy(false);render(false);status.setText(cancellation==CloudRequestLifecycle.Cancellation.BEFORE_SEND?
+            R.string.cloud_cancel_before_send:R.string.cloud_cancel_cost);
     }
 }

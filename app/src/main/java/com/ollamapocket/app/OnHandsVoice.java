@@ -17,7 +17,14 @@ import java.util.Locale;
 final class OnHandsVoice {
     interface Result { void accepted(String text); }
     private final Activity a;
+    private final java.io.File voiceRoot;
     private final VoiceModelStore voiceModels;
+    private static final java.util.concurrent.atomic.AtomicBoolean READINESS_BUSY=new java.util.concurrent.atomic.AtomicBoolean();
+    private final VoiceReadinessPolicy.Session readiness=new VoiceReadinessPolicy.Session();
+    private VoiceReadinessPolicy.Session.Ticket readinessTicket;
+    private VoiceReadinessPolicy.App readinessApp;
+    private Thread readinessWorker;
+    private boolean readinessChecking;
     private static java.lang.ref.WeakReference<OnHandsVoice> owner=new java.lang.ref.WeakReference<>(null);
     private SpeechRecognizer recognizer;
     private WhisperCapture whisper;
@@ -104,7 +111,7 @@ final class OnHandsVoice {
             if(neural!=null)neural.stop();
             if(tts!=null)try{tts.stop();}catch(RuntimeException ignored){}
             long left=speechDeadline-android.os.SystemClock.elapsedRealtime();
-            if(left<=0){cancel();toast(R.string.tts_unavailable);}else armTimeout(left);
+            if(left<=0)failPlayback(VoiceReadinessPolicy.Failure.TIMEOUT,R.string.tts_unavailable);else armTimeout(left);
         }
     }
     private long speechSequence;
@@ -133,14 +140,17 @@ final class OnHandsVoice {
     }
     private boolean rejectExpiredVoice(){
         if(!voiceDeadline.expired(android.os.SystemClock.elapsedRealtime()))return false;
-        cancel();toast(R.string.voice_error);return true;
+        if(pendingSpeech!=null||playback!=null||readinessTicket!=null&&!readinessChecking)
+            failPlayback(VoiceReadinessPolicy.Failure.TIMEOUT,R.string.voice_error);
+        else {cancel();toast(R.string.voice_error);}return true;
     }
     private void armTimeout(long ms){
         clearTimeout();final int token=generation;
         final VoiceInteractionPolicy.Deadline.Ticket ticket=voiceDeadline.arm(android.os.SystemClock.elapsedRealtime(),ms);
         timeout=()->{
             if(!closed&&token==generation&&voiceDeadline.owns(ticket)){
-                cancel();toast(R.string.voice_error);
+                if(pendingSpeech!=null||playback!=null)failPlayback(VoiceReadinessPolicy.Failure.TIMEOUT,R.string.voice_error);
+                else {cancel();toast(R.string.voice_error);}
             }
         };
         handler.postDelayed(timeout,ms);
@@ -174,7 +184,7 @@ final class OnHandsVoice {
         if(p==null||!p.current(id))return;
         if(rejectExpiredVoice())return;
         if(!playbackAllowed()){cancel();return;}
-        if(!success){cancel();toast(R.string.tts_unavailable);return;}
+        if(!success){failPlayback(VoiceReadinessPolicy.Failure.PLAYBACK,R.string.tts_unavailable);return;}
         if(!p.acknowledge(id))return;
         clearTimeout();
         if(!p.finished()){playNextSpeechChunk();return;}
@@ -189,42 +199,136 @@ final class OnHandsVoice {
         if(closed||(tts==null&&neural==null)||playback==null||playback.finished()||playback.paused())return;
         if(!playbackAllowed()){cancel();return;}
         long left=speechDeadline-android.os.SystemClock.elapsedRealtime();
-        if(left<=0){cancel();toast(R.string.tts_unavailable);return;}
+        if(left<=0){failPlayback(VoiceReadinessPolicy.Failure.TIMEOUT,R.string.tts_unavailable);return;}
         try{
-            if(neural==null&&!selectedVoiceCurrent()){cancel();toast(R.string.tts_unavailable);return;}
+            if(neural==null&&!selectedVoiceCurrent()){failPlayback(VoiceReadinessPolicy.Failure.SELECTION,R.string.tts_unavailable);return;}
             VoiceInteractionPolicy.Playback.Chunk chunk=playback.nextAudible();
             if(chunk==null){completePlayback();return;}
             if(neural!=null){
                 armTimeout(Math.min(left,180000L));
-                if(!neural.speak(chunk.text,chunk.id)){cancel();toast(R.string.tts_unavailable);}
+                if(!neural.speak(chunk.text,chunk.id))failPlayback(VoiceReadinessPolicy.Failure.PLAYBACK,R.string.tts_unavailable);
                 return;
             }
             armTimeout(Math.min(left,VoiceQueuePolicy.timeout(chunk.text.length())));
             if(tts.speak(chunk.text,TextToSpeech.QUEUE_FLUSH,null,chunk.id)!=TextToSpeech.SUCCESS){
-                cancel();toast(R.string.tts_unavailable);
+                failPlayback(VoiceReadinessPolicy.Failure.PLAYBACK,R.string.tts_unavailable);
             }
-        }catch(RuntimeException e){cancel();toast(R.string.tts_unavailable);}
+        }catch(RuntimeException e){failPlayback(VoiceReadinessPolicy.Failure.PLAYBACK,R.string.tts_unavailable);}
     }
     OnHandsVoice(Activity a){this(a,true);}
     /** Capture-only workspace use does not initialize a TTS engine. */
     OnHandsVoice(Activity a,boolean playbackEnabled) {
         this.a=a;
-        voiceModels=new VoiceModelStore(new java.io.File(a.getNoBackupFilesDir(),"voice-models"));
+        voiceRoot=new java.io.File(a.getNoBackupFilesDir(),"voice-models");
+        voiceModels=new VoiceModelStore(voiceRoot);
         if(!playbackEnabled){initialized=true;return;}
-        tts=new TextToSpeech(a.getApplicationContext(), status->handler.post(()->{
+        try{tts=new TextToSpeech(a.getApplicationContext(), status->handler.post(()->{
             if(closed)return;
             initialized=true;ready=status==TextToSpeech.SUCCESS;
-            if(ready)tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+            try{if(ready&&tts!=null)tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                 public void onStart(String id){a.runOnUiThread(()->{if(!closed&&playback!=null&&playback.current(id)&&!rejectExpiredVoice())startBarge();});}
                 public void onDone(String id){a.runOnUiThread(()->finishSpeech(id,true));}
                 public void onError(String id){a.runOnUiThread(()->finishSpeech(id,false));}
                 public void onStop(String id,boolean interrupted){a.runOnUiThread(()->finishSpeech(id,false));}
-            });
+            });}catch(RuntimeException unavailable){ready=false;}
             String queued=pendingSpeech;pendingSpeech=null;
             if(queued!=null&&!rejectExpiredVoice()){
-                if(ready)playSpeech(queued);else {cancel();toast(R.string.tts_unavailable);}
+                if(ready)playSpeech(queued);else failPlayback(VoiceReadinessPolicy.Failure.INITIALIZATION,R.string.tts_unavailable);
             }
-        }));
+            if(readinessChecking&&readiness.owns(readinessTicket))probeReadiness();
+        }));}catch(RuntimeException unavailable){initialized=true;ready=false;tts=null;}
+    }
+    /** Explicit metadata check only: does not claim playback ownership, speak, record or install. */
+    void checkReadiness(){
+        if(closed||speaking()||listening())return;
+        Thread previous=readinessWorker;if(previous!=null)previous.interrupt();
+        readinessApp=null;readinessTicket=readiness.begin(targetLocale(),android.os.SystemClock.elapsedRealtime());
+        readinessChecking=true;probeReadiness();
+    }
+    VoiceReadinessPolicy.Session readinessState(){
+        if(readinessChecking&&!closed){
+            readiness.expire(readinessTicket,android.os.SystemClock.elapsedRealtime());
+            if(readiness.checking())probeReadiness();
+        }
+        return readiness;
+    }
+    VoiceReadinessPolicy.Failure playbackFailure(){return readiness.failure();}
+    private VoiceReadinessPolicy.Data inspectVoiceData(VoiceModelCatalog.Model model){
+        if(voiceModels.ready(model))return VoiceReadinessPolicy.Data.INSTALLED;
+        try{
+            java.nio.file.Files.readAttributes(new java.io.File(voiceRoot,model.id).toPath(),
+                java.nio.file.attribute.BasicFileAttributes.class,java.nio.file.LinkOption.NOFOLLOW_LINKS);
+            // May also be changing or unreadable. Do not claim corruption or remove it automatically.
+            return VoiceReadinessPolicy.Data.PRESENT_UNVERIFIED;
+        }catch(java.nio.file.NoSuchFileException absent){return VoiceReadinessPolicy.Data.MISSING;}
+        catch(java.io.IOException|RuntimeException unknown){return VoiceReadinessPolicy.Data.UNKNOWN;}
+    }
+    private void probeReadiness(){
+        final VoiceReadinessPolicy.Session.Ticket ticket=readinessTicket;
+        if(closed||!readinessChecking||!readiness.owns(ticket)||
+                readiness.expire(ticket,android.os.SystemClock.elapsedRealtime())||!readiness.checking()||readinessWorker!=null)return;
+        final VoiceReadinessPolicy.App knownApp=readinessApp;
+        final boolean init=initialized,systemReady=ready;
+        if(knownApp!=null&&!init)return;
+        final TextToSpeech engine=tts;
+        final boolean useTts=a.getPreferences(Activity.MODE_PRIVATE).getBoolean("use_neural_tts",true);
+        final boolean useMelo=a.getPreferences(Activity.MODE_PRIVATE).getBoolean("use_melo_tts",false);
+        if(!READINESS_BUSY.compareAndSet(false,true))return;
+        try{
+            Thread launched=new Thread(()->{
+                VoiceReadinessPolicy.Snapshot observation;
+                VoiceReadinessPolicy.App app=knownApp;
+                try{
+                    if(app==null){
+                        app=VoiceReadinessPolicy.app(ticket.target,Build.VERSION.SDK_INT,useTts,useMelo,VoiceReadinessPolicy.Data.UNKNOWN);
+                        if(app==VoiceReadinessPolicy.App.UNKNOWN){
+                            VoiceModelCatalog.Model model="zh".equals(NeuralTtsPolicy.language(ticket.target))?VoiceModelCatalog.MELO:VoiceModelCatalog.TTS;
+                            app=VoiceReadinessPolicy.app(ticket.target,Build.VERSION.SDK_INT,useTts,useMelo,inspectVoiceData(model));
+                        }
+                    }
+                    VoiceReadinessPolicy.SystemVoice system=VoiceReadinessPolicy.SystemVoice.CHECKING;
+                    if(init){
+                        if(!systemReady||engine==null)system=VoiceReadinessPolicy.SystemVoice.INITIALIZATION_FAILED;
+                        else if(app==VoiceReadinessPolicy.App.INSTALLED)system=VoiceReadinessPolicy.SystemVoice.UNKNOWN;
+                        else{
+                            java.util.Set<Voice> voices=engine.getVoices();
+                            if(voices==null)system=VoiceReadinessPolicy.SystemVoice.UNKNOWN;
+                            else{
+                                VoiceReadinessPolicy.SystemScan scan=new VoiceReadinessPolicy.SystemScan(ticket.target);
+                                for(Voice voice:voices){
+                                    if(Thread.currentThread().isInterrupted())break;
+                                    if(voice==null)scan.unavailable();
+                                    else scan.accept(voice.getName(),voice.getLocale(),voice.isNetworkConnectionRequired(),voice.getFeatures());
+                                }
+                                system=scan.result();
+                            }
+                        }
+                    }
+                    observation=new VoiceReadinessPolicy.Snapshot(ticket.target,app,system);
+                }catch(RuntimeException unavailable){
+                    observation=new VoiceReadinessPolicy.Snapshot(ticket.target,
+                        app==null?VoiceReadinessPolicy.App.UNKNOWN:app,VoiceReadinessPolicy.SystemVoice.UNKNOWN);
+                }finally{READINESS_BUSY.set(false);}
+                final Thread completed=Thread.currentThread();
+                final boolean interrupted=completed.isInterrupted();
+                final VoiceReadinessPolicy.Snapshot value=observation;
+                handler.post(()->{
+                    if(readinessWorker==completed)readinessWorker=null;
+                    if(closed||interrupted||!readinessChecking||!readiness.owns(ticket))return;
+                    if(readiness.publish(ticket,value,android.os.SystemClock.elapsedRealtime())){
+                        readinessApp=value.app;
+                        if(initialized&&!init&&readiness.checking())probeReadiness();
+                    }
+                });
+            },"onhand-voice-readiness");
+            readinessWorker=launched;launched.start();
+        }catch(RuntimeException unavailable){READINESS_BUSY.set(false);readinessWorker=null;
+            readiness.publish(ticket,new VoiceReadinessPolicy.Snapshot(ticket.target,
+                knownApp==null?VoiceReadinessPolicy.App.UNKNOWN:knownApp,VoiceReadinessPolicy.SystemVoice.UNKNOWN),android.os.SystemClock.elapsedRealtime());}
+        catch(Error fatal){READINESS_BUSY.set(false);readinessWorker=null;throw fatal;}
+    }
+    private void failPlayback(VoiceReadinessPolicy.Failure reason,int notice){
+        readiness.fail(readinessTicket,reason);cancel(true);toast(notice);
     }
     boolean listening(){return recognizer!=null||whisper!=null;}
     boolean speaking(){return pendingSpeech!=null||playback!=null;}
@@ -311,6 +415,7 @@ final class OnHandsVoice {
     private void startSpeech(String text,Runnable next){
         if(closed)return;
         boolean loop=continuous,opt=bargeOptIn;cancel();continuous=loop;bargeOptIn=opt;
+        readinessTicket=readiness.begin(targetLocale(),android.os.SystemClock.elapsedRealtime());
         claim();continuation.replace(next);
         playSpeech(text);
     }
@@ -319,7 +424,7 @@ final class OnHandsVoice {
         playbackComplete=false;
         if(!playbackAllowed()){cancel();return;}
         if(text==null||text.trim().isEmpty()){cancel();return;}
-        if(text.length()>160000){cancel();toast(R.string.tts_unavailable);return;}
+        if(text.length()>160000){failPlayback(VoiceReadinessPolicy.Failure.PLAYBACK,R.string.tts_unavailable);return;}
         Locale target=targetLocale();
         String localNeural=NeuralTtsPolicy.selectLanguage(target,Build.VERSION.SDK_INT,
                 a.getPreferences(Activity.MODE_PRIVATE).getBoolean("use_neural_tts",true),
@@ -338,11 +443,11 @@ final class OnHandsVoice {
                 });
                 speechDeadline=android.os.SystemClock.elapsedRealtime()+Math.max(180000L,VoiceQueuePolicy.timeout(text.length()));
                 playNextSpeechChunk();
-            }catch(RuntimeException e){cancel();toast(R.string.tts_unavailable);}
+            }catch(RuntimeException e){failPlayback(VoiceReadinessPolicy.Failure.PLAYBACK,R.string.tts_unavailable);}
             return;
         }
         if(!initialized){pendingSpeech=text;armTimeout(15000);return;}
-        if(!ready||tts==null){cancel();toast(R.string.tts_unavailable);return;}
+        if(!ready||tts==null){failPlayback(VoiceReadinessPolicy.Failure.INITIALIZATION,R.string.tts_unavailable);return;}
         Voice selected=null;
         try {
             int bestRank=-1;
@@ -354,18 +459,24 @@ final class OnHandsVoice {
                     selected=v;bestRank=rank;
                 }
             }
-            if(selected==null||tts.setVoice(selected)!=TextToSpeech.SUCCESS||tts.setSpeechRate(VoiceInteractionPolicy.RATES[rateIndex])!=TextToSpeech.SUCCESS){cancel();toast(R.string.tts_unavailable);return;}
+            if(selected==null){failPlayback(VoiceReadinessPolicy.Failure.OFFLINE_UNAVAILABLE,R.string.tts_unavailable);return;}
+            if(tts.setVoice(selected)!=TextToSpeech.SUCCESS||tts.setSpeechRate(VoiceInteractionPolicy.RATES[rateIndex])!=TextToSpeech.SUCCESS){failPlayback(VoiceReadinessPolicy.Failure.SELECTION,R.string.tts_unavailable);return;}
             int max=Math.min(2000,TextToSpeech.getMaxSpeechInputLength());
-            if(max<2||text.length()>160000){cancel();toast(R.string.tts_unavailable);return;}
+            if(max<2||text.length()>160000){failPlayback(VoiceReadinessPolicy.Failure.PLAYBACK,R.string.tts_unavailable);return;}
             stopBarge();clearPlayback();clearTimeout();tts.stop();
             playback=new VoiceInteractionPolicy.Playback(text,"oh-"+generation+"-"+(++speechSequence)+"-",max);
             playbackVoiceName=selected.getName();playbackVoiceLocale=target;
             speechDeadline=android.os.SystemClock.elapsedRealtime()+VoiceQueuePolicy.timeout(text.length());
             playNextSpeechChunk();
             // Start monitoring only when the current utterance actually begins playback.
-        }catch(RuntimeException e){cancel();toast(R.string.tts_unavailable);}
+        }catch(RuntimeException e){failPlayback(VoiceReadinessPolicy.Failure.PLAYBACK,R.string.tts_unavailable);}
     }
-    void cancel(){
+    void cancel(){cancel(false);}
+    private void cancel(boolean keepReadiness){
+        boolean metadataOnly=readinessChecking&&pendingSpeech==null&&playback==null&&recognizer==null&&whisper==null;
+        readinessChecking=false;
+        Thread checker=readinessWorker;if(checker!=null)checker.interrupt();
+        if(!keepReadiness){readiness.cancel();readinessTicket=null;readinessApp=null;}
         playbackComplete=false;
         generation++;
         if(owner.get()==this)owner.clear();
@@ -380,7 +491,7 @@ final class OnHandsVoice {
         if(capture!=null)capture.cancel();capture=null;
         SpeechRecognizer old=recognizer;recognizer=null;
         if(old!=null){try{old.cancel();}catch(RuntimeException ignored){}try{old.destroy();}catch(RuntimeException ignored){}}
-        if(tts!=null)try{tts.stop();}catch(RuntimeException ignored){}
+        if(tts!=null&&!metadataOnly)try{tts.stop();}catch(RuntimeException ignored){}
     }
     void close(){closed=true;cancel();if(tts!=null){try{tts.shutdown();}catch(RuntimeException ignored){}tts=null;}}
     /** Experimental energy detector. Wired headset plus enabled platform AEC required.

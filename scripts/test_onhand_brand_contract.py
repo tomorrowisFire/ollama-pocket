@@ -843,11 +843,13 @@ code_review=(src/"CodeArtifactReviewUi.java").read_text()
 for required in ("CodeArtifactReviewUi.open((MainActivity)c,v,language,original)",
                  "reviewCodeButton(c,b.language,b.body,scale)"):
     assert required in rich,required
-assert main.count("CodeArtifactReviewUi.cancel(this);")==2
+assert main.count("CodeArtifactReviewUi.pause(this);")==1
+assert main.count("CodeArtifactReviewUi.cancel(this);")==1
+assert "ui.post(()->CodeArtifactReviewUi.resume(this))" in main
 for required in ("!anchor.isShown()||!anchor.isEnabled()", "anchor.isAttachedToWindow()&&anchor.isShown()",
                  "v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()", "session.edited(editor.getText().toString())",
                  "session.complete(request,result,editor.getText().toString())", "session.export(editor.getText().toString())",
-                 "owner.requestArtifactExport(payload)", "FLAG_SECURE", "IME_FLAG_NO_PERSONALIZED_LEARNING"):
+                 "owner.requestCodeArtifactExport(payload,exportRequest)", "FLAG_SECURE", "IME_FLAG_NO_PERSONALIZED_LEARNING"):
     assert required in code_review,required
 for required in ("b.isShown()&&b.hasWindowFocus()", "!reward.blocked()&&confirmation==null",
                  "header.setEnabled(available&&idle&&eligible.getAsBoolean())",
@@ -866,3 +868,140 @@ for fixture in ("CodeArtifactReviewTest", "WorkflowResultGateTest", "BenchmarkSa
     assert (Path("tests")/(fixture+".java")).is_file()
     assert "com.ollamapocket.app."+fixture in Path(".github/workflows/java-compile.yml").read_text()
 print("PASS: r024 code review, typed result, disclosure recovery and strict benchmark production wiring")
+
+# r025: voice readiness metadata and language/lifecycle boundaries.
+# Optional addition to root-owned source/locale contract; src and res are existing roots.
+voice_readiness_policy=(src/"VoiceReadinessPolicy.java").read_text()
+voice_readiness_host=(src/"OnHandsVoice.java").read_text()
+voice_readiness_ui=(src/"WorkspaceReadAloud.java").read_text()
+assert "CHECK_MILLIS=15_000L" in voice_readiness_policy
+assert "VoiceOfflinePolicy.eligible(name,rank,networkRequired,features)" in voice_readiness_policy
+assert "VoiceInteractionPolicy.localeRank(target,locale)" in voice_readiness_policy
+assert "readiness.publish(ticket,value,android.os.SystemClock.elapsedRealtime())" in voice_readiness_host
+assert "if(closed||interrupted||!readinessChecking||!readiness.owns(ticket))return;" in voice_readiness_host
+assert "READINESS_BUSY.compareAndSet(false,true)" in voice_readiness_host
+assert "readiness.fail(readinessTicket,reason);cancel(true);toast(notice);" in voice_readiness_host
+assert "VoiceReadinessPolicy.Session state=speech.readinessState();" in voice_readiness_ui
+assert "VoiceReadinessPolicy.Failure problem=speech.playbackFailure();" in voice_readiness_ui
+assert "if(!bound())return;" in voice_readiness_ui
+assert "if(actionable(v)){dispose();VoiceModelsUi.show(owner);}" in voice_readiness_ui
+voice_readiness_keys=set(re.findall(r"R\.string\.(voice_readiness_[a-z_]+)",voice_readiness_ui))
+assert len(voice_readiness_keys)==22
+for locale in ("values","values-ko","values-ja","values-b+zh+Hans","values-b+zh+Hant"):
+    voice_readiness_strings=ET.parse(res/locale/"strings.xml").getroot().findall("string")
+    voice_readiness_names=[e.get("name") for e in voice_readiness_strings if e.get("name","").startswith("voice_readiness_")]
+    assert set(voice_readiness_names)==voice_readiness_keys and len(voice_readiness_names)==22,locale
+
+print("PASS: r025 voice readiness production wiring and five-locale parity")
+
+# r025: the host policies must remain connected to the reviewed production paths.
+context_preview=(src/"LocalContextPreview.java").read_text()
+assert "LocalChatTurns.validPrompt(rawDraft)" in context_preview
+assert "LocalChatTurns.request(source,prompt)" in context_preview
+assert "LocalContextPreview.prepare(localMessages(history),draft)" in main
+assert "this::showLocalContextPreview" in main
+assert "if(deepMode)" in main.split("private void showLocalContextPreview()",1)[1].split("private static String shortTitle",1)[0]
+assert "copy.restore()" in code_review and "RECOVERY.take(ticket,ownerToken,contextToken,now())" in code_review
+assert "if(code!=null&&!code.selected())" in main
+assert "if(code!=null&&!code.mayWrite())" in main
+assert "if(code!=null)code.written(state==R.string.artifact_file_export_done)" in main
+automation_form=(src/"AutomationUi.java").read_text()
+assert "form=new WorkflowResultForm(raw)" in automation_form
+assert "form.encode()" in automation_form and "if(editor.unchanged()){d.dismiss();return;}" in automation_form
+cloud_panel=(src/"CloudChatPanel.java").read_text()
+assert "requestLifecycle.prepare(ledgerScope,ir,or)" in cloud_panel
+assert "if(!requestLifecycle.dispatch(attempt))return;" in cloud_panel
+assert "requestLifecycle.acceptsPartial(attempt)" in cloud_panel
+assert "requestLifecycle.finish(attempt" in cloud_panel and "requestLifecycle.cancel()" in cloud_panel
+strict_profile=(src/"BenchmarkProfile.java").read_text()
+assert "ToolJsonPolicy.requireEngineObject(raw,8192)" in strict_profile
+assert "if(!(value instanceof Integer)&&!(value instanceof Long))" in strict_profile
+for fixture in ("CodeExportRecoveryTest","WorkflowResultFormTest","VoiceReadinessPolicyTest",
+                "CloudRequestLifecycleTest","LocalContextPreviewTest","BenchmarkRoutingIntegrationTest"):
+    assert (Path("tests")/(fixture+".java")).is_file()
+    assert "com.ollamapocket.app."+fixture in Path(".github/workflows/java-compile.yml").read_text()
+print("PASS: r025 exact context, fresh export recovery, scalar form, one-shot dispatch and strict profile wiring")
+
+# r025: explicit current-context cloud failure recovery.
+# Optional addition to root-owned source/locale contract; src, res, re, ET are existing names.
+cloud_failure_policy=(src/"CloudFailureAdvice.java").read_text()
+cloud_failure_ui=(src/"CloudChatPanel.java").read_text()
+assert "ticket.provider==provider&&ticket.model.equals(model)&&ticket.request==request" in cloud_failure_policy
+assert "history.isCurrent(scope,model,ticket.session,ticket.revision)" in cloud_failure_policy
+assert "active=null;\n            if(action(ticket.cause)" in cloud_failure_policy
+assert all(token not in cloud_failure_policy for token in ("getMessage(","getLocalizedMessage(","getCause("))
+assert "troubleshoot.setVisibility(GONE);" in cloud_failure_ui
+assert "cause=CloudFailureAdvice.classify(e);" in cloud_failure_ui
+assert "failureAdvice.available(ticket,provider,model,history,scope(provider),serial,failureAdviceReady())" in cloud_failure_ui
+assert "!failureDialog.getWindow().getDecorView().hasWindowFocus()" in cloud_failure_ui
+assert "failureDialog=dialog;showAction(dialog);" in cloud_failure_ui
+assert "()->{clearFailureAdvice();configure();},()->{clearFailureAdvice();prepareSend();}" in cloud_failure_ui
+cloud_failure_keys=set(re.findall(r"R\.string\.(cloud_failure_[a-z_]+)",cloud_failure_ui))
+assert len(cloud_failure_keys)==11
+for locale in ("values","values-ko","values-ja","values-b+zh+Hans","values-b+zh+Hant"):
+    cloud_failure_strings=ET.parse(res/locale/"strings.xml").getroot().findall("string")
+    cloud_failure_names=[e.get("name") for e in cloud_failure_strings if e.get("name","").startswith("cloud_failure_")]
+    assert set(cloud_failure_names)==cloud_failure_keys and len(cloud_failure_names)==11,locale
+
+print("PASS: r025 cloud failure guidance preserves explicit full request review")
+
+# r025: exact report excerpt navigation and preserved parent reading state.
+evidence_policy=(src/"DocumentEvidenceReview.java").read_text()
+evidence_ui=(src/"DocumentBatchUi.java").read_text()
+evidence_viewer=(src/"WorkspaceTextViewer.java").read_text()
+for required in ("report.plan==now.plan&&report.result==now.result", "Arrays.equals(this.revision,revision)",
+                 "report.lookup(entry.id)!=note", "report.hasExtractedEvidence(note)",
+                 "unit.end-unit.start>DocumentBatchPolicy.UNIT_CHARS", "report.extracted(note)",
+                 "original.equals(unit.text)"):
+    assert required in evidence_policy,required
+for required in ("viewReport=viewer.addRelated", "R.string.batch_evidence_select,this::evidenceReview",
+                 "this::reportReadable", "dialog==screen&&reportReadable()",
+                 "new DocumentEvidenceReview(screen,snapshot(),savedSessionId,savedSessionRevision)",
+                 "evidence.read(entry,screen,snapshot(),savedSessionId,savedSessionRevision)",
+                 "excerpt.setText(value.excerpt);generated.setText(value.generated)"):
+    assert required in evidence_ui,required
+report_read_guard=evidence_ui.split("private boolean reportReadable(){",1)[1].split("\n    }",1)[0]
+assert "visible()&&!busy()&&result!=null&&analyzed!=null&&confirmation==null&&eligible.getAsBoolean()" in report_read_guard
+evidence_binding=evidence_ui.split("private WorkspaceTextViewer.RelatedReview evidenceReview(){",1)[1].split("public WorkspaceTextViewer.Child create",1)[0]
+for forbidden in ("reward.blocked()", "startAuthorized", "deepEligible", "workspaceReward"):
+    assert forbidden not in report_read_guard and forbidden not in evidence_binding,forbidden
+print("PASS: report/evidence read guard parity; execution entitlement expiry does not revoke reads")
+for required in ("related=relatedFactory.get()", "relatedChild=child;confirmation=d",
+                 "related.create(this::alive)", "current==reading&&lastMatch==match&&lastQuery.equals(search)",
+                 "scroll.scrollTo(x,y)", "if(related!=null)related.close()"):
+    assert required in evidence_viewer,required
+print("PASS: exact report evidence binding and parent-owned read-only child wiring")
+
+# r025: same-source Auto evidence and actual Activity setting identity.
+# Fragment for root's source-contract script, after src and main are initialized.
+# These are wiring checks, not an Android lifecycle or hardware test.
+reason_profile=(src/"BenchmarkProfile.java").read_text()
+assert "String preferredLocalMode(){return preference().route;}" in reason_profile
+assert "return measuredDecision(raw,model,runtime,liveDigest,now).route;" in reason_profile
+assert reason_profile.count("gpu.decode>cpu.decode*1.10")==1
+assert reason_profile.count("gpu.ttft<=cpu.ttft*1.5+500")==1
+assert "ToolJsonPolicy.requireEngineObject(raw,8192)" in reason_profile
+assert "if(!(value instanceof Integer)&&!(value instanceof Long))" in reason_profile
+reason_benchmark=(src/"ModelBenchmark.java").read_text()
+assert "return measuredAutoDecision(context,model).route;" in reason_benchmark
+reason_window=reason_benchmark.split("private static final class AutoReasonReview",1)[1].split("private static BenchmarkProfile.Measurement measurement",1)[0]
+reason_worker=reason_window.split("worker=new Thread(()->",1)[1]
+assert "owner.getPreferences(Context.MODE_PRIVATE)" in reason_worker
+assert "getPreferences(" not in reason_window.split("worker=new Thread(()->",1)[0]
+assert "preferences.registerOnSharedPreferenceChangeListener(changed)" in reason_worker
+assert "preferences.unregisterOnSharedPreferenceChangeListener(changed)" in reason_window
+assert "autoReasonReview!=this" in reason_worker and "!eligible.getAsBoolean()" in reason_worker
+assert ".putString(" not in reason_window and "GpuRunner.ensure" not in reason_window
+assert 'getSharedPreferences("MainActivity"' not in reason_benchmark
+reason_run=reason_benchmark.split("private Report run(",1)[1].split("public static void showSaved",1)[0]
+assert "String selected,Progress progress" in reason_run
+assert 'if(compare) modes.addAll(Arrays.asList("cpu","gpu","cooperative"));' in reason_run
+assert "getPreferences(" not in reason_run and "getSharedPreferences(" not in reason_run
+reason_show_worker=reason_benchmark.split("Thread t=new Thread(()->",1)[1]
+assert 'activity.getPreferences(Context.MODE_PRIVATE).getString("compute_preference","auto")' in reason_show_worker
+assert "bench.run(activity.getApplicationContext(),model,which==0,selected," in reason_show_worker
+assert "ModelBenchmark.showAutoReason(this,reviewedModel,reviewedMode" in main
+assert "ModelBenchmark.cancelAutoReason(this);" in main.split("@Override protected void onPause()",1)[1].split("super.onPause();",1)[0]
+assert "ModelBenchmark.cancelAutoReason(this);" in main.split("@Override protected void onDestroy()",1)[1].split("super.onDestroy();",1)[0]
+
+print("PASS: r025 same-source Auto explanation, worker metadata and Activity settings")

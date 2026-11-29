@@ -85,6 +85,11 @@ ADDITIONS = frozenset([
 F12_STAGE = "F12-file-intake-integration-candidate"
 F12_BASELINE = "0152869a25bfa63e1e6e94c5ebb079ccc0facba8"
 F12_MODIFIABLE = frozenset([
+  "app/src/main/java/com/ollamapocket/app/CloudChatPanel.java",
+  "app/src/main/java/com/ollamapocket/app/BenchmarkProfile.java",
+  "app/src/main/java/com/ollamapocket/app/OnHandsVoice.java",
+  "app/src/main/java/com/ollamapocket/app/WorkspaceReadAloud.java",
+  "app/src/main/java/com/ollamapocket/app/WorkspaceTextViewer.java",
   "app/src/main/java/com/ollamapocket/app/ChatRichView.java",
   "app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java",
   "app/src/main/java/com/ollamapocket/app/BranchWorkflowRun.java",
@@ -135,6 +140,22 @@ F12_MODIFIABLE = frozenset([
   "tests/test_f11_scope.py"
 ])
 F12_ADDITIONS = frozenset([
+  "app/src/main/java/com/ollamapocket/app/CodeExportRecovery.java",
+  "app/src/main/java/com/ollamapocket/app/WorkflowResultForm.java",
+  "app/src/main/java/com/ollamapocket/app/VoiceReadinessPolicy.java",
+  "app/src/main/java/com/ollamapocket/app/CloudRequestLifecycle.java",
+  "app/src/main/java/com/ollamapocket/app/LocalContextPreview.java",
+  "app/src/main/java/com/ollamapocket/app/DocumentEvidenceReview.java",
+  "app/src/main/java/com/ollamapocket/app/CloudFailureAdvice.java",
+  "tests/CodeExportRecoveryTest.java",
+  "tests/WorkflowResultFormTest.java",
+  "tests/VoiceReadinessPolicyTest.java",
+  "tests/CloudRequestLifecycleTest.java",
+  "tests/LocalContextPreviewTest.java",
+  "tests/BenchmarkRoutingIntegrationTest.java",
+  "tests/DocumentEvidenceReviewTest.java",
+  "tests/BenchmarkDecisionReasonTest.java",
+  "docs/on-hands-r025-quality-followup-batch.md",
   "app/src/main/java/com/ollamapocket/app/CodeArtifactReview.java",
   "app/src/main/java/com/ollamapocket/app/CodeArtifactReviewUi.java",
   "app/src/main/java/com/ollamapocket/app/WorkflowResultGate.java",

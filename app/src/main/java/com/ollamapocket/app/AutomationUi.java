@@ -744,11 +744,169 @@ final class AutomationUi {
         }
         return out.toString();
     }
+    private static final class ResultFieldState {
+        WorkflowResultForm form;
+        int selected;
+        ResultFieldState(String raw)throws Exception{form=new WorkflowResultForm(raw);}
+    }
+    /** One visible scalar field at a time; unfinished inputs stay in the per-node draft. */
+    private final class ResultFieldEditor {
+        final LinearLayout group,fields,advancedGroup;
+        final EditText name,text,number,minimum,maximum,json;
+        final Spinner type,comparison,truth;
+        final CheckBox advanced;
+        final TextView position,summary,error;
+        final Button previous,next,add,remove;
+        ResultFieldState state;
+        boolean rendering;
+        ResultFieldEditor(LinearLayout parent){
+            group=new LinearLayout(owner);group.setOrientation(LinearLayout.VERTICAL);
+            parent.addView(group,WorkbenchStyle.row(owner));label(group,s(R.string.integration_result_form_help));
+            advanced=draftCheck(group,R.string.integration_result_form_advanced,false);
+            fields=new LinearLayout(owner);fields.setOrientation(LinearLayout.VERTICAL);group.addView(fields,WorkbenchStyle.row(owner));
+            position=output(fields);summary=output(fields);
+            name=boundedField(fields,R.string.integration_result_field_name,33,false);
+            type=picker(fields,R.string.integration_result_field_type,new String[]{
+                s(R.string.integration_result_type_string),s(R.string.integration_result_type_number),s(R.string.integration_result_type_boolean)});
+            text=boundedField(fields,R.string.integration_result_exact_text,WorkflowResultGate.MAX_STRING_CHARS+1,true);
+            comparison=picker(fields,R.string.integration_result_number_rule,new String[]{
+                s(R.string.integration_result_number_exact),s(R.string.integration_result_number_range)});
+            number=boundedField(fields,R.string.integration_result_exact_number,41,false);
+            minimum=boundedField(fields,R.string.integration_result_minimum,41,false);
+            maximum=boundedField(fields,R.string.integration_result_maximum,41,false);
+            truth=picker(fields,R.string.integration_result_boolean_value,new String[]{
+                s(R.string.integration_result_boolean_choose),s(R.string.integration_outcome_true),s(R.string.integration_outcome_false)});
+            LinearLayout navigation=new AdaptiveAnswerActions(owner);fields.addView(navigation,WorkbenchStyle.row(owner));
+            previous=button(navigation,R.string.integration_result_field_previous,()->move(-1));
+            next=button(navigation,R.string.integration_result_field_next,()->move(1));
+            LinearLayout changes=new AdaptiveAnswerActions(owner);fields.addView(changes,WorkbenchStyle.row(owner));
+            add=button(changes,R.string.integration_result_field_add,()->{
+                if(!usable())return;capture();
+                try{state.form.add();state.selected=state.form.fields.size()-1;render();}
+                catch(Exception invalid){problem(invalid);}
+            });
+            remove=button(changes,R.string.integration_result_field_remove,()->{
+                if(!usable())return;capture();
+                try{state.form.remove(state.selected);state.selected=Math.min(state.selected,state.form.fields.size()-1);render();}
+                catch(Exception invalid){problem(invalid);}
+            });
+            advancedGroup=new LinearLayout(owner);advancedGroup.setOrientation(LinearLayout.VERTICAL);
+            group.addView(advancedGroup,WorkbenchStyle.row(owner));
+            json=boundedField(advancedGroup,R.string.integration_result_rules,WorkflowResultGate.MAX_CONTRACT_CHARS+1,true);
+            label(advancedGroup,s(R.string.integration_result_rules_help));
+            button(advancedGroup,R.string.integration_result_example,()->{
+                if(usable()&&state.form.advanced())json.setText(WorkflowResultGate.example());
+            });
+            error=output(group);error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            AdapterView.OnItemSelectedListener choices=new AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(AdapterView<?> parent,View view,int index,long id){
+                    if(rendering||state==null||state.form.advanced())return;
+                    WorkflowResultForm.Field field=current();
+                    if(type.getSelectedItemPosition()==field.type.ordinal()&&
+                            comparison.getSelectedItemPosition()==(field.range?1:0))return;
+                    capture();render();
+                }
+                public void onNothingSelected(AdapterView<?> parent){}
+            };
+            type.setOnItemSelectedListener(choices);comparison.setOnItemSelectedListener(choices);
+            advanced.setOnCheckedChangeListener((view,checked)->{
+                if(rendering)return;
+                if(!usable()){
+                    rendering=true;advanced.setChecked(state!=null&&state.form.advanced());rendering=false;return;
+                }
+                capture();
+                try{if(checked)state.form.showAdvanced();else state.form.showFields();state.selected=0;render();}
+                catch(Exception invalid){
+                    rendering=true;advanced.setChecked(state.form.advanced());rendering=false;problem(invalid);
+                }
+            });
+        }
+        EditText boundedField(LinearLayout parent,int caption,int limit,boolean multiline){
+            EditText input=formField(parent,caption,"",limit,multiline);
+            // Reject an oversized edit as a whole. LengthFilter may clip at a surrogate boundary,
+            // turning an over-limit pasted criterion into a different, apparently valid value.
+            input.setFilters(new android.text.InputFilter[]{(value,start,end,dest,from,to)->{
+                if((long)dest.length()-(to-from)+(end-start)<=limit)return null;
+                toast(R.string.integration_result_input_limit);return dest.subSequence(from,to);
+            }});
+            return input;
+        }
+        Spinner picker(LinearLayout parent,int caption,String[] values){
+            LinearLayout row=new LinearLayout(owner);row.setOrientation(LinearLayout.VERTICAL);
+            Spinner value=new Spinner(owner);value.setSaveEnabled(false);value.setMinimumHeight(dp(48));
+            WorkbenchStyle.fieldLabel(owner,row,caption,value);
+            ArrayAdapter<String> adapter=new ArrayAdapter<>(owner,android.R.layout.simple_spinner_item,values);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);value.setAdapter(adapter);
+            row.addView(value,WorkbenchStyle.row(owner));parent.addView(row,WorkbenchStyle.row(owner));return value;
+        }
+        boolean usable(){return state!=null&&!busy()&&!stopped&&group.isAttachedToWindow()&&group.isShown()&&group.hasWindowFocus();}
+        WorkflowResultForm.Field current(){return state.form.fields.get(state.selected);}
+        void bind(ResultFieldState value){state=value;render();}
+        void capture(){
+            if(state==null||rendering)return;
+            if(state.form.advanced()){state.form.editJson(json.getText().toString());return;}
+            WorkflowResultForm.Field field=current();
+            field.name=name.getText().toString();field.text=text.getText().toString();
+            field.number=number.getText().toString();field.minimum=minimum.getText().toString();field.maximum=maximum.getText().toString();
+            int selected=type.getSelectedItemPosition();
+            if(selected>=0&&selected<WorkflowResultForm.Type.values().length)field.type=WorkflowResultForm.Type.values()[selected];
+            field.range=comparison.getSelectedItemPosition()==1;
+            int booleanValue=truth.getSelectedItemPosition();field.truth=booleanValue==1?Boolean.TRUE:booleanValue==2?Boolean.FALSE:null;
+        }
+        void move(int offset){
+            if(!usable())return;capture();
+            int target=state.selected+offset;
+            if(target>=0&&target<state.form.fields.size()){state.selected=target;render();}
+        }
+        void visible(View value,boolean show){((View)value.getParent()).setVisibility(show?View.VISIBLE:View.GONE);}
+        void render(){
+            if(state==null)return;
+            rendering=true;
+            try{
+                boolean raw=state.form.advanced();advanced.setChecked(raw);
+                fields.setVisibility(raw?View.GONE:View.VISIBLE);advancedGroup.setVisibility(raw?View.VISIBLE:View.GONE);
+                if(raw){json.setText(state.form.json());error.setText("");return;}
+                state.selected=Math.max(0,Math.min(state.selected,state.form.fields.size()-1));
+                WorkflowResultForm.Field field=current();
+                name.setText(field.name);text.setText(field.text);number.setText(field.number);
+                minimum.setText(field.minimum);maximum.setText(field.maximum);
+                type.setSelection(field.type.ordinal());comparison.setSelection(field.range?1:0);
+                truth.setSelection(field.truth==null?0:field.truth?1:2);
+                boolean numeric=field.type==WorkflowResultForm.Type.NUMBER;
+                visible(text,field.type==WorkflowResultForm.Type.STRING);visible(comparison,numeric);
+                visible(number,numeric&&!field.range);visible(minimum,numeric&&field.range);visible(maximum,numeric&&field.range);
+                visible(truth,field.type==WorkflowResultForm.Type.BOOLEAN);
+                position.setText(owner.getString(R.string.integration_result_field_index,state.selected+1,state.form.fields.size()));
+                StringBuilder names=new StringBuilder();
+                for(int i=0;i<state.form.fields.size();i++){
+                    if(i>0)names.append(" · ");
+                    String title=state.form.fields.get(i).name;
+                    names.append(i+1).append(": ").append(title.isEmpty()?s(R.string.integration_result_field_unnamed):title);
+                }
+                summary.setText(names);previous.setEnabled(state.selected>0);next.setEnabled(state.selected+1<state.form.fields.size());
+                add.setEnabled(state.form.fields.size()<WorkflowResultGate.MAX_FIELDS);remove.setEnabled(state.form.fields.size()>1);error.setText("");
+            }finally{rendering=false;}
+        }
+        void problem(Exception invalid){
+            int field=invalid instanceof WorkflowResultForm.Invalid?((WorkflowResultForm.Invalid)invalid).field:-1;
+            if(state!=null&&!state.form.advanced()&&field>=0&&field<state.form.fields.size()){
+                state.selected=field;render();
+                error.setText(owner.getString(R.string.integration_result_field_invalid,field+1));name.requestFocus();
+            }else{
+                error.setText(R.string.integration_result_form_invalid);
+                if(state!=null&&state.form.advanced())json.requestFocus();
+            }
+        }
+    }
     private void showBranchForm(EditText spec,String selectedModel){
         if(busy()||!spec.isEnabled())return;
         final String original=spec.getText().toString();final int token=epoch;
         final AutomationDraftForms.BranchDraft draft;
-        try{draft=new AutomationDraftForms.BranchDraft(original,selectedModel);}
+        final java.util.IdentityHashMap<AutomationDraftForms.Row,ResultFieldState> resultForms=new java.util.IdentityHashMap<>();
+        try{
+            draft=new AutomationDraftForms.BranchDraft(original,selectedModel);
+            for(AutomationDraftForms.Row row:draft.rows)resultForms.put(row,new ResultFieldState(row.resultRules));
+        }
         catch(Exception invalid){toast(R.string.auto_invalid_plan);return;}
         LinearLayout l=column();label(l,s(R.string.integration_form_notice));
         EditText model=formField(l,R.string.model_label,draft.model,201,false);
@@ -763,9 +921,7 @@ final class AutomationUi {
         EditText expect=formField(l,R.string.auto_step_condition,"",201,false);
         CheckBox contains=draftCheck(l,R.string.auto_gate_contains,false);
         CheckBox structured=draftCheck(l,R.string.integration_result_gate,false);
-        EditText rules=formField(l,R.string.integration_result_rules,"",WorkflowResultGate.MAX_CONTRACT_CHARS+1,true);
-        TextView rulesHelp=output(l);rulesHelp.setText(R.string.integration_result_rules_help);
-        Button example=button(l,R.string.integration_result_example,()->rules.setText(WorkflowResultGate.example()));
+        ResultFieldEditor rules=new ResultFieldEditor(l);
         CheckBox previous=draftCheck(l,R.string.integration_form_previous,false);
         BranchTargetField next=new BranchTargetField(l,R.string.integration_form_next);
         BranchTargetField other=new BranchTargetField(l,R.string.integration_form_false);
@@ -777,8 +933,7 @@ final class AutomationUi {
             ((View)expect.getParent()).setVisibility(c||typed?View.GONE:View.VISIBLE);
             contains.setVisibility(c||typed?View.GONE:View.VISIBLE);
             structured.setVisibility(c?View.GONE:View.VISIBLE);
-            ((View)rules.getParent()).setVisibility(typed?View.VISIBLE:View.GONE);
-            rulesHelp.setVisibility(typed?View.VISIBLE:View.GONE);example.setVisibility(typed?View.VISIBLE:View.GONE);
+            rules.group.setVisibility(typed?View.VISIBLE:View.GONE);
             other.group.setVisibility(c?View.VISIBLE:View.GONE);
             next.caption(c?R.string.integration_form_true:R.string.integration_form_next);
         };
@@ -788,7 +943,7 @@ final class AutomationUi {
             AutomationDraftForms.Row row=draft.rows.get(index[0]);
             draft.model=model.getText().toString();draft.digest=digest.getText().toString();draft.retain=retain.isChecked();
             row.id=node.getText().toString();row.prompt=prompt.getText().toString();row.condition=condition.isChecked();
-            row.structured=!row.condition&&structured.isChecked();row.resultRules=rules.getText().toString();
+            row.structured=!row.condition&&structured.isChecked();rules.capture();
             row.expect=expect.getText().toString();row.contains=!row.condition&&!row.structured&&contains.isChecked();
             row.previous=previous.isChecked();row.next=next.value();row.other=other.value();
         };
@@ -798,7 +953,7 @@ final class AutomationUi {
             ids.setText(branchDraftOverview(draft));
             node.setText(row.id);prompt.setText(row.prompt);condition.setChecked(row.condition);
             expect.setText(row.expect);contains.setChecked(row.contains);previous.setChecked(row.previous);
-            structured.setChecked(row.structured);rules.setText(row.resultRules);
+            structured.setChecked(row.structured);rules.bind(resultForms.get(row));
             next.render(draft.targets(index[0]),row.next);other.render(draft.targets(index[0]),row.other);
             other.caption(R.string.integration_form_false);toggle.run();error.setText("");
             if(controls[0]!=null)controls[0].setEnabled(index[0]>0);
@@ -809,9 +964,15 @@ final class AutomationUi {
         LinearLayout navigationActions=new AdaptiveAnswerActions(owner);l.addView(navigationActions,WorkbenchStyle.row(owner));
         controls[0]=button(navigationActions,R.string.auto_editor_previous,()->{capture.run();if(index[0]>0)index[0]--;render.run();});
         controls[1]=button(navigationActions,R.string.auto_editor_next,()->{capture.run();if(index[0]+1<draft.rows.size())index[0]++;render.run();});
-        controls[2]=button(l,R.string.auto_editor_add,()->{capture.run();if(draft.rows.size()<WorkflowBranchPlan.MAX_NODES){draft.insertAfter(index[0]);index[0]++;render.run();}});
+        controls[2]=button(l,R.string.auto_editor_add,()->{
+            capture.run();if(draft.rows.size()>=WorkflowBranchPlan.MAX_NODES)return;
+            try{
+                ResultFieldState blank=new ResultFieldState("");
+                draft.insertAfter(index[0]);index[0]++;resultForms.put(draft.rows.get(index[0]),blank);render.run();
+            }catch(Exception invalid){error.setText(R.string.integration_form_invalid);}
+        });
         controls[3]=button(l,R.string.auto_editor_remove,()->{
-            capture.run();if(draft.rows.size()>1){draft.remove(index[0]);index[0]=Math.min(index[0],draft.rows.size()-1);render.run();}
+            capture.run();if(draft.rows.size()>1){resultForms.remove(draft.rows.get(index[0]));draft.remove(index[0]);index[0]=Math.min(index[0],draft.rows.size()-1);render.run();}
         });
         render.run();
         AlertDialog d=draftDialog(l);
@@ -819,12 +980,23 @@ final class AutomationUi {
         d.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!valid(token)||busy()||!spec.isEnabled()||!original.equals(spec.getText().toString())){d.dismiss();return;}
             capture.run();
+            for(int i=0;i<draft.rows.size();i++)if(draft.rows.get(i).structured){
+                try{draft.rows.get(i).resultRules=resultForms.get(draft.rows.get(i)).form.encode();}
+                catch(Exception invalid){
+                    index[0]=i;render.run();rules.problem(invalid);
+                    error.setText(owner.getString(R.string.integration_form_row_invalid,i+1));return;
+                }
+            }
             int invalidRow=draft.firstInvalidRow();
             if(invalidRow>=0){
                 index[0]=invalidRow;render.run();
                 error.setText(owner.getString(R.string.integration_form_row_invalid,invalidRow+1));return;
             }
-            try{spec.setText(draft.encode());d.dismiss();}
+            try{
+                String encoded=draft.encode();
+                if(!original.equals(encoded))spec.setText(encoded);
+                d.dismiss();
+            }
             catch(Exception invalid){error.setText(R.string.integration_form_invalid);}
         });
     }
