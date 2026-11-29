@@ -1,0 +1,103 @@
+"""Actual signed APK, same Android guest as separately staged genuine x86 Rllama.
+No proof about the APK's built-in ARM process, no user data, no real device.
+"""
+import argparse, hashlib, json, re, subprocess, sys, time
+from pathlib import Path
+import xml.etree.ElementTree as ET
+import onhand_qa_session as qa
+import onhand_virtual_eval as q
+
+MODEL = "onhand-synthetic-stories:latest"
+PROMPT = "Once upon a time."
+SAMPLE = "OnHand exact attached TXT. Desk count is 17. Synthetic only."
+
+def verify(serial):
+    if serial != "emulator-5554":
+        raise ValueError("literal disposable emulator required")
+    def guest(*a):
+        return q.adb("-s",serial,"shell",*a,timeout=8)
+    assert guest("getprop","ro.kernel.qemu")=="1"
+    assert guest("getprop","ro.product.cpu.abi")=="x86_64"
+    assert [guest("settings","get","global",k) for k in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"]
+
+def saved_answer(serial):
+    # Only read this disposable app's private preferences and never persist/print text.
+    for name in ("MainActivity.xml",):
+        try:
+            raw=q.adb("-s",serial,"exec-out","run-as",q.PACKAGE,"cat","shared_prefs/"+name,binary=True,timeout=7)
+        except Exception:
+            continue
+        if len(raw)>200000 or b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
+            raise ValueError("unexpected preferences size or DTD")
+        matched=[]
+        for node in ET.fromstring(raw).iter("string"):
+            if not re.fullmatch(r"chat_v4_"+re.escape(MODEL)+r"_[0-9]{1,20}",node.get("name","")):continue
+            data=json.loads(node.text)
+            if not isinstance(data,list) or len(data)!=2:continue
+            if (data[0].get("role"),data[0].get("content"))!=("user",PROMPT):continue
+            if data[1].get("role")!="assistant":continue
+            text=data[1].get("content")
+            if isinstance(text,str) and text.strip() and 0<len(text)<=20000:matched.append(text)
+        if len(matched)==1:return matched[0]
+    return None
+
+def begin(serial, out, target, apk_dir):
+    receipt={"status":"BLOCKED","steps":[],"scope":"Exact signed app UI with a synthetic same-source x86 QA daemon, not app-owned ARM native validation",**qa.bind(target)}
+    stage="verified_offline_engine"
+    try:
+        verify(serial)
+        tags,state=qa.local_inventory(serial)
+        if tags!={MODEL}:raise ValueError("exact singleton synthetic native backend inventory not observed")
+        stage="install_exact_signed_app"
+        member=apk_dir/target["apk_name"]
+        smoke=out/"smoke";smoke.mkdir()
+        args=argparse.Namespace(commit=target["commit"],apk_sha256=target["apk_sha256"],apk=member,
+          out=smoke,execute_smoke=True,disposable_offline=True)
+        if q.smoke(args)!=0:raise ValueError("exact original app identity/launch smoke failed")
+        runtime=json.loads((smoke/"smoke.json").read_text())
+        if runtime.get("checks",{}).get("installed_apk_sha256")!=target["apk_sha256"]:raise ValueError("exact guest installed hash missing")
+        receipt["steps"].append("signed APK installed and launched in verified offline Android")
+        stage="actual_local_model_header"
+        home,_=qa.wait_ui(serial,lambda ns:qa.own_text(ns,MODEL) and qa.composer(ns) is not None,tries=12)
+        if home is None:raise ValueError("same-source synthetic model not shown in actual app")
+        receipt["steps"].append("app discovers and selects the sole local synthetic model")
+        stage="actual_ui_send"
+        qa.tap(serial,qa.composer(home))
+        q.adb("-s",serial,"shell","input","text","Once%supon%sa%stime.")
+        typed,_=qa.wait_ui(serial,lambda ns:qa.composer(ns,PROMPT) is not None and qa.only_control(ns,"Send") is not None)
+        if typed is None:raise ValueError("actual compose or send control missing")
+        qa.tap(serial,qa.only_control(typed,"Send"))
+        stage="actual_saved_response"
+        deadline=time.monotonic()+95
+        answer=None
+        while time.monotonic()<deadline:
+            answer=saved_answer(serial)
+            if answer:break
+            time.sleep(2)
+        if not answer:raise ValueError("app did not persist a genuine local reply")
+        receipt["response"]={"chars":len(answer),"sha256":hashlib.sha256(answer.encode()).hexdigest()}
+        token=answer.strip()[:28]
+        if not token or token in PROMPT:raise ValueError("reply witness not distinguishable from typed prompt")
+        def visible_reply(ns):
+            return any(n.get("package")==q.PACKAGE and token in n.get("text","") for n in ns)
+        shown,_=qa.wait_ui(serial,visible_reply)
+        if shown is None:raise ValueError("saved answer not observed in app display")
+        receipt["steps"].append("actual in-app Send produces nonblank model reply, visibly displayed and persisted")
+        stage="cold_app_restore"
+        q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
+        if q.launch_explicit(serial)["status"]!="PASS":raise ValueError("cold relaunch failed")
+        again,_=qa.wait_ui(serial,visible_reply,tries=8)
+        if again is None or saved_answer(serial)!=answer:raise ValueError("local response not retained after cold start")
+        receipt["steps"].append("same reply retained in app UI and local storage after actual restart")
+        receipt["status"]="PASS"
+    except (AssertionError,OSError,ValueError,ET.ParseError,KeyError,TypeError,subprocess.SubprocessError) as exc:
+        receipt.update(status="PARTIAL" if receipt["steps"] else "BLOCKED",failure_stage=stage,reason=type(exc).__name__)
+    (out/"app-ui-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
+    if receipt["status"]!="PASS":
+        raise SystemExit(1)
+
+if __name__=="__main__":
+    assert len(sys.argv)==4
+    target=qa.read_target(Path(sys.argv[1]))
+    out=Path(sys.argv[3]);out.mkdir(exist_ok=False)
+    begin("emulator-5554",out,target,Path(sys.argv[2]))

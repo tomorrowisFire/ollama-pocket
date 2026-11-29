@@ -2,9 +2,10 @@ name: OnHand same-source native x86 lab
 on:
   push:
     branches: [qa/onhand-virtual-evaluation-v1]
-    paths: ['.github/workflows/onhand-native-x86-lab.yml']
+    paths: ['.github/workflows/onhand-native-x86-lab.yml', 'onhand-qa/x86-ui.py']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: onhand-native-x86-lab
   cancel-in-progress: false
@@ -21,6 +22,21 @@ jobs:
           ref: 92faea5eb34f3a1346a56146ce75b64df2821c2b
           path: runtime
           persist-credentials: false
+      - name: Obtain exact signed APK and verified QA driver snapshot
+        uses: actions/checkout@v4
+        with:
+          path: qa
+          persist-credentials: false
+      - name: Acquire exact non-production APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$(python -c 'import json;print(json.load(open("qa/docs/onhand-virtual-target.json"))["commit"])')" in
+            939595a299d9a4d7f64275ae31372d5deaa61e86) ;;
+            *) echo "Wrong exact r041 target"; exit 1;;
+          esac
+          python qa/scripts/onhand_qa_session.py acquire --target qa/docs/onhand-virtual-target.json --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/onhand-ui-apk"
       - name: Build an Android native x86_64 runtime from the exact source
         run: |
           set -euo pipefail
@@ -206,6 +222,9 @@ jobs:
           curl -fsS --noproxy '*' --max-time 55 "$url/api/generate" -H 'Content-Type: application/json'   -d '{"model":"onhand-synthetic-stories","prompt":"Once upon a time","stream":false,"options":{"num_predict":12,"temperature":0}}' -o "$RUNNER_TEMP/x86-generated.json"
           python -c 'import json,sys; j=json.load(open(sys.argv[1])); assert j["done"] is True and j.get("eval_count",0)>0 and isinstance(j.get("response"),str) and j["response"].strip(); print("real bounded GGUF local inference returned tokens; no product/ARM claim")' "$RUNNER_TEMP/x86-generated.json" >>"$out/x86-smoke.txt"
           device forward --remove "tcp:$port"
+          # Test the unchanged signed Java UI using that separately compiled x86 guest daemon.
+          # Built-in app-owned ARM runtime is neither substituted in the APK nor certified here.
+          PYTHONPATH="$GITHUB_WORKSPACE/qa/scripts" python qa/onhand-qa/x86-ui.py qa/docs/onhand-virtual-target.json "$RUNNER_TEMP/onhand-ui-apk" "$out/app-ui"
       - name: Preserve receipt but not command output or emulator images
         if: always()
         uses: actions/upload-artifact@v4
@@ -216,5 +235,7 @@ jobs:
             ${{ runner.temp }}/onhand-qa/native-abi-hashes.txt
             ${{ runner.temp }}/onhand-qa/x86-smoke.txt
             ${{ runner.temp }}/onhand-qa/boot-status.log
+            ${{ runner.temp }}/onhand-qa/app-ui/app-ui-receipt.json
+            ${{ runner.temp }}/onhand-qa/app-ui/smoke/smoke.json
           if-no-files-found: warn
           retention-days: 7
