@@ -5,6 +5,7 @@ Uses an exact successful public build, never the QA source tree as app identity.
 Review packets are requests, not completed independent evaluations.
 """
 import argparse
+import hashlib
 import http.client
 import json
 import os
@@ -72,7 +73,7 @@ def evidence(path, root):
 def capture_ui(serial, out):
     """Collect observations, not a screenshot quality verdict."""
     observations = []
-    for name, width, height, dpi in (("phone",1080,1920,440),("tablet",1600,1920,320),
+    for name, width, height, dpi in (("phone",1080,1920,440),("tablet",1080,1440,240),
                                     ("landscape",1920,1080,320)):
         stage="request_override"
         try:
@@ -96,7 +97,7 @@ def capture_ui(serial, out):
                 continue
             stage="capture"
             time.sleep(0.8)
-            image=q.adb("-s",serial,"exec-out","screencap","-p",binary=True)
+            image=q.adb("-s",serial,"exec-out","screencap","-p",binary=True,timeout=25)
             if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image)>20*1024*1024:
                 raise ValueError("Screenshot unavailable")
             path=out/f"{name}.png"
@@ -532,10 +533,64 @@ def model_diag(serial):
 
 
 
+
+NATIVE_EXPECTED=frozenset({"libc++_shared.so","libc.so","libm.so","libdl.so","liblog.so",
+                           "libollama.so","libllama-server.so"})
+
+def loader_reason(line):
+    """Fixed classifications for app-owned ELF loader output, with no raw logs or paths."""
+    library=re.search(r'library\s+"(lib[A-Za-z0-9_+.-]{1,80}\.so)"\s+(not found|is not accessible)',line,re.I)
+    if library:
+        lib,problem=library.groups()
+        result={"kind":"missing_dependency" if problem.lower()=="not found" else "linker_namespace",
+                "library":lib if lib in NATIVE_EXPECTED else "other"}
+        return result
+    symbol=re.search(r'cannot locate symbol\s+"([A-Za-z_][A-Za-z0-9_.$@]{0,120})"',line,re.I)
+    if symbol:
+        return {"kind":"unresolved_symbol","symbol_sha256":hashlib.sha256(symbol[1].encode("ascii")).hexdigest()}
+    if re.search(r'bad ELF magic|wrong ELF class|unexpected e_machine|unsupported ELF|ELF file is not',line,re.I):
+        return {"kind":"unsupported_elf"}
+    if re.search(r'couldn.t map|failed to map|not page.aligned',line,re.I):
+        return {"kind":"mapping_or_alignment"}
+    if re.search(r'CANNOT LINK EXECUTABLE',line,re.I):
+        return {"kind":"loader_unclassified"}
+    return None
+
+def installed_native_inventory(serial):
+    """Check only expected binary names in the exact installed disposable app's extracted directory."""
+    if not re.fullmatch(r"emulator-[0-9]+",serial):
+        return {"state":"not_an_emulator"}
+    try:
+        report=q.adb("-s",serial,"shell","dumpsys","package",q.PACKAGE,timeout=8)
+        candidates=set(re.findall(r'(?m)^\s*(?:nativeLibraryDir|legacyNativeLibraryDir)=(/data/app/[-~=_A-Za-z0-9/.]+)\s*$',report))
+        safe_dirs=set()
+        for base in candidates:
+            if ".." in base.split("/") or not any(seg.startswith(q.PACKAGE+"-") for seg in base.split("/")):
+                continue
+            if base.endswith("/lib"):
+                base+="/arm64"
+            if base.endswith("/lib/arm64"):
+                safe_dirs.add(base)
+        if len(safe_dirs)!=1:
+            return {"state":"unknown_or_ambiguous_native_dir"}
+        base=safe_dirs.pop()
+        verdict={}
+        for name in ("libollama.so","libllama-server.so","libc++_shared.so"):
+            try:
+                out=q.adb("-s",serial,"shell","run-as",q.PACKAGE,"sha256sum",base+"/"+name,timeout=8)
+                digest=out.split(maxsplit=1)[0] if out.strip() else ""
+                verdict[name]={"state":"file_digest_observed","sha256":digest} if q.match(digest,64) else {"state":"digest_unavailable"}
+            except (OSError,subprocess.SubprocessError):
+                verdict[name]={"state":"file_missing_or_unreadable"}
+        return {"state":"checked","files":verdict}
+    except (OSError,subprocess.SubprocessError):
+        return {"state":"probe_unavailable"}
+
 def engine_log_categories(lines):
     # Accept allowlisted summary categories only, not raw application or process log bytes.
     out = set()
     ends=set()
+    loaders=[]
     for line in lines.splitlines()[-240:]:
         if "AIinPocket" not in line:
             continue
@@ -551,10 +606,13 @@ def engine_log_categories(lines):
             out.add("native_permission_denied")
         if re.search(r"CANNOT LINK EXECUTABLE|cannot locate symbol|library .* not found",line,re.I):
             out.add("native_loader_error")
+        detail=loader_reason(line)
+        if detail and detail not in loaders and len(loaders)<6:
+            loaders.append(detail)
         found=re.search(r"Ollama process exited: (-?[0-9]{1,3})(?:$|\s)",line)
         if found:
             ends.add(int(found.group(1)))
-    return {"categories":sorted(out),"exit_codes":sorted(ends)}
+    return {"categories":sorted(out),"exit_codes":sorted(ends),"bounded_loader_details":loaders}
 
 def native_engine_receipt(serial):
     try:
@@ -677,11 +735,11 @@ def model_document_seed(serial,out):
         return failed(type(e).__name__)
 
 
-def scroll_to_own(serial, phrase, max_swipes=7):
+def scroll_to_own(serial, phrase, max_swipes=7, matcher=None):
     for i in range(max_swipes+1):
         nodes=ui_nodes(serial)
-        point=only_control(nodes,phrase)
-        if point is not None or own_text(nodes,phrase):
+        point=matcher(nodes) if matcher is not None else only_control(nodes,phrase)
+        if point is not None or (matcher is None and own_text(nodes,phrase)):
             return nodes,point
         if i==max_swipes:return None,None
         views=[rect_of(n) for n in nodes if n.get("package")==q.PACKAGE and n.get("scrollable")=="true"
@@ -692,6 +750,77 @@ def scroll_to_own(serial, phrase, max_swipes=7):
         q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+h*8//10),str(x),str(y1+h*3//10),"420")
         time.sleep(0.45)
     return None,None
+
+
+def workspace_layout_seed(serial,out):
+    """Exercise the real app setting on a separate verified wide display, not a visual grade."""
+    result={"status":"PARTIAL","steps":[]}
+    state="verified_offline_emulator"
+    try:
+        if not re.fullmatch(r"emulator-[0-9]+",serial) or any(
+           q.adb("-s",serial,"shell","settings","get","global",k)!=v
+           for k,v in (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
+            raise ValueError("offline_lock_not_verified")
+        state="default_display_baseline"
+        # A disposable VM should have no location- or user-provided overrides here.
+        for cmd in ("size","density"):
+            if "Override" in q.adb("-s",serial,"shell","wm",cmd):
+                raise ValueError("existing_display_override")
+        try:
+            q.adb("-s",serial,"shell","wm","size","1080x1440")
+            q.adb("-s",serial,"shell","wm","density","240")
+            if ("Override size: 1080x1440" not in q.adb("-s",serial,"shell","wm","size")
+                or "Override density: 240" not in q.adb("-s",serial,"shell","wm","density")):
+                raise ValueError("layout_display_override_not_verified")
+            result["verified_override"]={"width":1080,"height":1440,"dpi":240}
+            if q.launch_explicit(serial)["status"]!="PASS":
+                raise ValueError("layout_app_not_foreground")
+            ready,why=settings_at(serial,"en")
+            if ready is None:
+                raise ValueError("layout_settings_not_visible")
+            title="Screen layout"
+            def control(choice,rendered):
+                attr=lambda nodes: only_control(nodes,f"{title} {choice} · {rendered}") or only_control(nodes,f"{title}\n{choice} · {rendered}")
+                _,point=scroll_to_own(serial,title,matcher=attr)
+                return point
+            def set_mode(current,actual,choice):
+                tap(serial,control(current,actual))
+                nodes,why=wait_ui(serial,lambda ns:android_picker_choice(ns,title,choice)[0] is not None)
+                if nodes is None:raise ValueError("layout_option_not_visible")
+                tap(serial,android_picker_choice(nodes,title,choice)[0])
+            state="auto_phone_tablet_switch"
+            wide="Tablet-width layout"; narrow="Phone-width layout"
+            if control("Automatic (default)",wide) is None:
+                raise ValueError("wide_automatic_status_not_observed")
+            result["steps"].append({"case":"automatic selects wide layout on verified wide display","status":"PASS"})
+            set_mode("Automatic (default)",wide,"Phone mode")
+            if control("Phone mode",narrow) is None:raise ValueError("phone_mode_status_not_observed")
+            result["steps"].append({"case":"phone mode reports compact layout on same wide display","status":"PASS"})
+            set_mode("Phone mode",narrow,"Tablet mode")
+            if control("Tablet mode",wide) is None:raise ValueError("tablet_mode_status_not_observed")
+            result["steps"].append({"case":"tablet mode returns to wide layout on same display","status":"PASS"})
+            state="save_synthetic_settings_observation"
+            try:
+                path=out/"layout-tablet-control.png"
+                bounded_screen(serial,path)
+                if path.is_file():
+                    result["screenshot"]=evidence(path,out)
+                else:
+                    result["screenshot_status"]="not_captured"
+            except (OSError,ValueError,subprocess.SubprocessError) as exc:
+                result["screenshot_status"]=type(exc).__name__
+            state="restore_layout_setting"
+            set_mode("Tablet mode",wide,"Automatic (default)")
+            if control("Automatic (default)",wide) is None:raise ValueError("automatic_restore_not_observed")
+            result["steps"].append({"case":"original automatic app setting restored","status":"PASS"})
+            result["status"]="PASS"
+        finally:
+            for cmd in ("size","density"):
+                q.adb("-s",serial,"shell","wm",cmd,"reset")
+            result["display_restored"]=all("Override" not in q.adb("-s",serial,"shell","wm",cmd) for cmd in ("size","density"))
+    except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError) as exc:
+        result.update(status="PARTIAL" if result["steps"] else "BLOCKED",failure_stage=state,reason=type(exc).__name__)
+    return result
 
 def settings_engine_seed(serial):
     """Separate the real offline app control from the model picker or architecture hypothesis."""
@@ -719,11 +848,13 @@ def settings_engine_seed(serial):
         result["inventory"]={"state":state,"available":tags is not None}
         result["app_service"]=model_diag(serial)
         result["logcat"]=native_engine_receipt(serial)
+        result["installed_native_inventory"]=installed_native_inventory(serial)
         if tags is not None:
             result["steps"].append({"case":"actually obtained live app-daemon inventory","status":"PASS"})
             tap_state,why=wait_ui(serial,lambda ns:only_control(ns,APP_HOME) is not None)
             if tap_state is not None:
                 tap(serial,only_control(tap_state,APP_HOME))
+            result["status"]="PASS"
             return result
         stage="app_devices_engine_log"
         nodes,why=wait_ui(serial,lambda ns:only_control(ns,"Open chat history and menu") is not None)
@@ -737,15 +868,18 @@ def settings_engine_seed(serial):
         if nodes is None:return fail("engine_log_panel_not_visible")
         result["steps"].append({"case":"opened app Devices and saw Engine logs in its own screen","status":"PASS"})
         known=set()
+        details=[]
         for attempt in range(3):
             current=ui_nodes(serial)
             owned=[n.get("text","") for n in current if n.get("package")==q.PACKAGE]
             logs="\n".join("AIinPocket: "+line for t in owned for line in t.splitlines())
             cat=engine_log_categories(logs)
             known.update(cat["categories"])
-            if known:break
+            details=cat["bounded_loader_details"]
+            if details:break
             time.sleep(.75)
         result["app_engine_log_categories"]=sorted(known)
+        result["app_loader_details"]=details
         return fail("no_running_local_engine_after_actual_settings_start")
     except (OSError, ValueError, subprocess.SubprocessError, ET.ParseError) as exc:
         return fail(type(exc).__name__)
@@ -770,6 +904,7 @@ def execute(t, apk_dir, out):
     locale={"status":"NOT_RUN","steps":[]}
     engine_settings={"status":"NOT_RUN","steps":[]}
     model_docs={"status":"NOT_RUN","steps":[]}
+    layout_modes={"status":"NOT_RUN","steps":[]}
     chat_doc={"chat":{"status":"NOT_RUN","steps":[]},"attachment":{"status":"NOT_RUN","steps":[]}}
     if code==0 and smoke.get("status")=="PASS":
         devices=[line.split()[0] for line in q.adb("devices").splitlines()[1:]
@@ -788,12 +923,14 @@ def execute(t, apk_dir, out):
                     bounded_screen(devices[0],out/"locale-failure.png")
                 except (OSError,subprocess.SubprocessError):
                     pass
+            layout_modes=workspace_layout_seed(devices[0],out)
             observations=capture_ui(devices[0],out)
     q.write_json(out/"functional-seed.json",{**bind(t),**functional})
     q.write_json(out/"locale-seed.json",{**bind(t),**locale})
     q.write_json(out/"settings-engine-seed.json",{**bind(t),**engine_settings})
     q.write_json(out/"model-document-seed.json",{**bind(t),**model_docs})
     q.write_json(out/"chat-attachment-seed.json",{**bind(t),**chat_doc})
+    q.write_json(out/"layout-mode-seed.json",{**bind(t),**layout_modes})
     q.write_json(out/"ui-observations.json",{"scope":"Automated screen capture only; not independent visual evaluation","observations":observations})
     identity=bind(t)
     reviews={}
@@ -835,3 +972,4 @@ def main():
 
 if __name__=="__main__":
     raise SystemExit(main())
+
