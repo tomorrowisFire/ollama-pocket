@@ -227,7 +227,11 @@ final class AttachmentText {
         }else if(original.segment>0){
             coverage.append("Extracted UTF-16 segment ").append(original.segment).append(", positions ").append(original.rangeStart+1).append("–").append(original.rangeEnd);
         }else coverage.append("Extracted text");
-        if(original.office)coverage.append("; Office stored values/text only; formulas not recalculated; other content may be omitted");
+        if(original.office){
+            if(original.name.toLowerCase(Locale.ROOT).endsWith(".zip"))
+                coverage.append("; source ZIP text only; individual entry scope labels describe decoded prefixes; other files and text may be omitted; sensitive-path exclusions are not a secret scan; no code was executed");
+            else coverage.append("; Office stored values/text only; formulas not recalculated; other content may be omitted");
+        }
         coverage.append(original.partial?"; PARTIAL SOURCE, not a complete-document analysis":"; extraction-only scope, not a visual/full-format audit");
         if(!original.text.equals(reviewed))coverage.append("; USER-EDITED PREVIEW, original scope labels are not exact quotations");
         String prefix=question==null?"":question;

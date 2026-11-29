@@ -120,6 +120,33 @@ public final class OfficeTextTest {
         byte[] bigSource=zip("src/large.log","a".repeat(10000)+"OMITTED_TAIL","src/next.py","next code");
         var excerpt=AttachmentText.readPrefix("source.zip",new ByteArrayInputStream(bigSource),AttachmentText.Encoding.UNICODE,12000);
         ok(excerpt.partial&&excerpt.text.contains("next code")&&!excerpt.text.contains("OMITTED_TAIL"),"Entry prefix limits and subsequent entries");
+        ok(excerpt.text.contains("[ZIP entry scope: decoded UTF-16 positions 1–6000; PARTIAL PREFIX; remaining entry text omitted]"),
+                "Long source entry explicitly marked partial");
+        ok(excerpt.text.contains("[ZIP entry scope: decoded UTF-16 positions 1–9; COMPLETE DECODED TEXT; outer extraction window may omit content]"),
+                "Later complete entry has independent scope");
+        String common="a".repeat(160),tail="b".repeat(19);
+        String first=common+"X"+tail+".py",second=common+"Y"+tail+".py";
+        var paths=read("paths.zip",zip(first,"one",second,"two"));
+        ok(paths.text.contains("[ZIP entry: "+first+"]")&&paths.text.contains("[ZIP entry: "+second+"]"),
+                "Distinct long source paths remain exact");
+        byte[] credentials=zip("src/main.py","PUBLIC_SOURCE",".AWS/credentials.txt","PRIVATE_AWS",
+                ".ssh/config","PRIVATE_SSH",".azure/settings.json","PRIVATE_AZURE",
+                ".kube/config.yaml","PRIVATE_KUBE",".docker/config.json","PRIVATE_DOCKER",
+                ".gnupg/notes.txt","PRIVATE_GPG","sub/.npmrc","PRIVATE_NPM",
+                ".netrc","PRIVATE_NETRC","_netrc","PRIVATE_NETRC2",
+                ".pypirc","PRIVATE_PYPI","service-account.json","PRIVATE_SERVICE",
+                "application_default_credentials.json","PRIVATE_ADC");
+        var scrubbed=read("private-paths.zip",credentials);
+        ok(scrubbed.text.contains("PUBLIC_SOURCE")&&!scrubbed.text.contains("PRIVATE_"),
+                "Expanded case-insensitive credential path exclusions");
+        String provenance=AttachmentText.includeReviewed("Review source",bundle,bundle.text);
+        ok(provenance.contains("source ZIP text only")&&provenance.contains("no code was executed")&&
+                provenance.contains("not a secret scan")&&!provenance.contains("formulas not recalculated"),
+                "ZIP review scope is not mislabeled Office");
+        String unicode="a".repeat(5999)+"😀"+"tail";
+        var safePrefix=AttachmentText.readPrefix("unicode.zip",new ByteArrayInputStream(zip("a.py",unicode)),AttachmentText.Encoding.UNICODE,12000);
+        ok(safePrefix.text.contains("positions 1–5999; PARTIAL PREFIX")&&!safePrefix.text.contains("\uD83D"),
+                "Surrogate-safe per-entry scope matches actual retained prefix");
         System.out.println("OfficeTextTest PASS: "+n+" assertions");
     }
 }

@@ -143,7 +143,12 @@ final class OfficeText {
                     try{
                         AttachmentText.Prefix text=AttachmentText.readPrefix(leaf,part,AttachmentText.Encoding.UNICODE,MAX_SOURCE_CHARS);
                         // Entry headers are literal source metadata, not commands or filenames to open.
-                        out.record("[ZIP entry: "+AttachmentText.safeName(name)+"]\n",text.text);
+                        // The already-validated full path is retained: shortened display names can collide.
+                        // The per-entry scope comes before source text, so a clipped outer window
+                        // never presents a deliberately truncated file as a complete file.
+                        out.record("[ZIP entry: "+name+"]\n[ZIP entry scope: decoded UTF-16 positions 1–"+
+                                text.text.length()+"; "+(text.partial?"PARTIAL PREFIX; remaining entry text omitted":
+                                "COMPLETE DECODED TEXT; outer extraction window may omit content")+"]\n",text.text);
                         readable++;
                         if(text.partial)out.partial=true;
                     }catch(AttachmentText.Failure e){
@@ -176,8 +181,12 @@ final class OfficeText {
     private static boolean privateArchivePath(String path){
         for(String item:path.toLowerCase(Locale.ROOT).split("/")){
             if(item.equals(".git")||item.equals(".svn")||item.equals(".hg")||item.equals("node_modules")||
+                    item.equals(".ssh")||item.equals(".aws")||item.equals(".azure")||item.equals(".kube")||
+                    item.equals(".docker")||item.equals(".gnupg")||item.equals(".npmrc")||
+                    item.equals(".netrc")||item.equals("_netrc")||item.equals(".pypirc")||
                     item.equals(".env")||item.startsWith(".env.")||item.endsWith(".env")||
-                    item.equals("credentials.json")||item.equals("secrets.json")||item.equals("id_rsa")||
+                    item.equals("credentials.json")||item.equals("secrets.json")||item.equals("service-account.json")||
+                    item.equals("application_default_credentials.json")||item.equals("id_rsa")||
                     item.equals("id_ed25519"))return true;
         }
         return false;
