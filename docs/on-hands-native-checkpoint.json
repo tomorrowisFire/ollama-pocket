@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r020-reviewed-restore-recheck-candidate",
+  "revision": "F12-file-intake-r021-atomic-session-capacity-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "d9f60b561b0fff55033ac5c1ba1066a7b143ee32",
+  "priorCandidate": "f20b471c7358bd01ad2bec2da2e8157291b77524",
   "modules": [
     {
       "stage": "A-text",
@@ -185,5 +185,5 @@
       "sha": "55c1ad0f17fd05befe18816286a3d206df5bd902"
     }
   ],
-  "reason": "r017 exact FAST 46205927777/FULL 46205927798 all six required jobs passed; official promotion verified. Preserve r018/r019 candidates. Add AV same-revision authenticated restore recheck after explicit user review; missing, changed, tampered or wrong-key data fails closed. Extended existing host store fixture actual 51/51 PASS, tested blobs verified against the local fixture before upload. Android compilation, full candidate CI and physical process-death tests NOT_RUN; no new inference, entitlement or storage mutation."
+  "reason": "Preserve r018-r020 candidates. Fix actual create-capacity race: enforce the existing 100 regular records / 1024 directory items inside the atomic store lock, reserve one entry on create, permit exact-revision update at capacity. Existing UI precheck stays advisory. Expanded store host fixture 163/163 PASS (51 prior +112 additional checks); no data format, grant, inference, UI or production change. Combined CI, Android process death/device tests NOT_RUN. r017 official push revalidation pending at preparation."
 }

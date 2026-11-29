@@ -164,6 +164,7 @@ F12_ADDITIONS = frozenset([
   "docs/on-hands-f12-deep-session-catalog-metadata.md",
   "docs/on-hands-f12-r019-catalog-integration.md",
   "docs/on-hands-f12-r020-restore-recheck.md",
+  "docs/on-hands-f12-r021-atomic-session-capacity.md",
   "docs/on-hands-f12-r015-core-integration.md",
   "docs/on-hands-f12-r014-integration.md",
   "docs/on-hands-f12-r014b-test-repair.md",

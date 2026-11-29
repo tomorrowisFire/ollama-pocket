@@ -191,6 +191,14 @@ assert "DeepSessionAndroidStorage.open(owner,loaded.id,false)" in verified_resto
 assert verified_restore.index("store.verifyReviewed(loaded.revision)") < verified_restore.index("applyPrivateSession(verified)")
 assert "cancelRequested||!privateUiReady()||!emptyPrivateWorkspace()" in verified_restore
 assert "store.write(" not in verified_restore and "discardReviewed(" not in verified_restore
+# F12 r021: the UI count is advisory; enforce the same admission in the locked store.
+private_store=(src/"DeepSessionCheckpointStore.java").read_text()
+private_catalog=(src/"DeepSessionCheckpointCatalog.java").read_text()
+assert re.search(r"MAX_ENTRIES=100,MAX_DIRECTORY_ITEMS=1024",private_store)
+assert re.search(r"MAX_ENTRIES=100,MAX_DIRECTORY_ITEMS=1024",private_catalog)
+private_write=private_store.split("byte[] write(",1)[1].split("void delete(",1)[0]
+assert private_write.index("return locked(")<private_write.index("requireRevision(revision)")<private_write.index("if(revision==null)requireCreateCapacity()")<private_write.index("DeepSessionCheckpointCipher.seal(")
+
 assert "if(!privateUiReady()||!emptyPrivateWorkspace())return;" in restore_private
 assert "resumeCheckpoint=extra==null?null:extra.result" in restore_private
 assert "followSession=loaded.value.dialogue" in restore_private

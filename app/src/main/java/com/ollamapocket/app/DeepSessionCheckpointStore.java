@@ -14,6 +14,7 @@ import javax.crypto.SecretKey;
 
 /** Private encrypted checkpoint storage. The caller supplies a dedicated no-backup directory and key. */
 final class DeepSessionCheckpointStore {
+    static final int MAX_ENTRIES=100,MAX_DIRECTORY_ITEMS=1024;
     private static final Object LOCK=new Object();
     private final Path root,file,lockFile;
     private final String workspace;
@@ -64,6 +65,18 @@ final class DeepSessionCheckpointStore {
         }
     }
     private static byte[] digest(byte[] data)throws Exception{return MessageDigest.getInstance("SHA-256").digest(data);}
+    /** Admission is checked under the same lock as publication, not by a racy UI count. */
+    private void requireCreateCapacity()throws IOException{
+        int seen=0,records=0;
+        try(DirectoryStream<Path> entries=Files.newDirectoryStream(root)){
+            for(Path entry:entries){
+                if(++seen>=MAX_DIRECTORY_ITEMS)throw new IOException("Checkpoint directory limit");
+                if(entry.getFileName().toString().matches("[a-f0-9]{32}\\.ohds")&&
+                        Files.readAttributes(entry,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS).isRegularFile()&&
+                        ++records>=MAX_ENTRIES)throw new IOException("Private session limit");
+            }
+        }
+    }
     /** A null revision means create only; replacements and deletions require the exact reviewed ciphertext revision. */
     private void requireRevision(byte[] expected)throws Exception{
         byte[] old=readSealed();
@@ -93,6 +106,7 @@ final class DeepSessionCheckpointStore {
         byte[] revision=revisionCopy(expected);
         return locked(()->{
             requireRevision(revision);
+            if(revision==null)requireCreateCapacity();
             byte[] sealed=DeepSessionCheckpointCipher.seal(key,workspace,payload);
             byte[] wanted=digest(sealed);
             Path temp=Files.createTempFile(root,"checkpoint-",".tmp");
