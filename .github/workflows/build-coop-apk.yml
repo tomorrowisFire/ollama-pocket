@@ -264,6 +264,31 @@ jobs:
             unzip -p "$apk" "$entry" > "app/src/main/$entry"
           done
           cp "$ndk/NOTICE" app/src/main/assets/licenses/Android-NDK-r27c-Cxx-NOTICE.txt
+      - name: Bind vendored Ollama to its own adjacent NDK runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          source='https://raw.githubusercontent.com/NixOS/patchelf/99c24238981b7b1084313aca8f5c493bb46f302c/src'
+          for file in elf.h patchelf.cc patchelf.h; do
+            curl --fail --silent --show-error --retry 3 --max-time 35 "${source}/${file}" -o "$work/$file"
+          done
+          (
+            cd "$work"
+            sha256sum -c <<'SHA'
+          ee9279a21176da387bc3ff2fd4989413ecad4c313e62f8db6c9ab1d70df00d59  elf.h
+          d0215767b60b8290a2b271a2313dd919b011ac1c985950c5310116a03242065e  patchelf.cc
+          a921f34d5c2966858574ab9a43f59b9c970da244a3e22a3df8d12248695a8a55  patchelf.h
+          SHA
+            g++ -std=c++17 -O2 '-DPACKAGE_STRING="patchelf 0.18.0"' patchelf.cc -o patchelf
+          )
+          binary="app/src/main/jniLibs/arm64-v8a/libollama.so"
+          echo '026f41db7a0e93daa9737ce4e513643bc6c6e8ce19951ad09f029f333f6c48d3  '"$binary" | sha256sum -c -
+          "$work/patchelf" --page-size 16384 --set-rpath '${ORIGIN}' "$binary"
+          echo '6199f0daa43b6a6f4ae6a1a7d23c6a9e48029a90dfafff5c900281431ae15ad0  '"$binary" | sha256sum -c -
+          readelf -dW "$binary" | grep -F 'Library runpath: [${ORIGIN}]'
+          # No system path, environment override, alternate interpreter, or extra loader permissions.
       - name: Rebuild versioned NNAPI diagnostic probe from candidate source
         shell: bash
         run: |
@@ -402,9 +427,9 @@ jobs:
         run: |
           set +e
           mkdir -p release-audit
-          python3 scripts/release_audit.py app/build/outputs/apk/debug/app-debug.apk --report release-audit/apk-16k.json
+          python3 scripts/release_audit.py app/build/outputs/apk/debug/app-debug.apk --report release-audit/apk-16k.json --require-ollama-origin
           apk_result=$?
-          python3 scripts/release_audit.py app/build/outputs/bundle/release/app-release.aab --report release-audit/aab-16k.json
+          python3 scripts/release_audit.py app/build/outputs/bundle/release/app-release.aab --report release-audit/aab-16k.json --require-ollama-origin
           aab_result=$?
           "$ANDROID_SDK_ROOT/build-tools/35.0.0/zipalign" -c -P 16 -v 4 app/build/outputs/apk/debug/app-debug.apk > release-audit/zipalign.txt 2>&1
           zip_result=$?

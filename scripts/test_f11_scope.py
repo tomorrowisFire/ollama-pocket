@@ -226,6 +226,13 @@ R040_BLOBS = {
     "scripts/release_audit.py": "ccbd72602c6922c96a3ebf33bbe129d4eb4db7c0",
 }
 R040_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
+R041_REVISION = "F12-r041-ollama-adjacent-runtime"
+R041_BASELINE = "2e6a5a3b6799637f79cba1e9a060f6cadfda2cef"
+R041_BLOBS = {
+    ".github/workflows/build-coop-apk.yml": "9fd00bfd898ba77a20fe0c44dd68e2d796a1e9ff",
+    "scripts/release_audit.py": "922f46a470a72ec896233148edc0a54b84e2ad0d",
+}
+R041_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -285,6 +292,17 @@ def audit_r040(prior, after):
             failures.append("r040 controlled checkpoint file missing, unchanged or wrong mode: " + path)
     return failures
 
+def audit_r041(prior, after):
+    failures = audit(prior, after, frozenset(R041_BLOBS) | R041_CONTROL_FILES, frozenset())
+    for path, digest in R041_BLOBS.items():
+        if prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", digest):
+            failures.append("r041 native-loader scope blob mismatch: " + path)
+    for path in R041_CONTROL_FILES:
+        if prior.get(path) == after.get(path) or after.get(path, ())[:2] != ("100644", "blob"):
+            failures.append("r041 control missing, unchanged or wrong mode: " + path)
+    return failures
+
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -322,6 +340,20 @@ def main():
             failures.extend(audit(before,prior39,F12_MODIFIABLE,F12_ADDITIONS))
             failures.extend(audit_r039(prior39,prior40))
             failures.extend(audit_r040(prior40,after))
+        elif checkpoint.get("revision") == R041_REVISION:
+            if checkpoint.get("priorCandidate") != R041_BASELINE:
+                print("Source scope: BLOCKED (r041 predecessor identity)")
+                return 1
+            for ancestor, successor in zip((F12_BASELINE,R039_BASELINE,R040_BASELINE,R041_BASELINE),
+                                           (R039_BASELINE,R040_BASELINE,R041_BASELINE,head)):
+                git("merge-base", "--is-ancestor", ancestor, successor)
+            prior39=read_tree(R039_BASELINE)
+            prior40=read_tree(R040_BASELINE)
+            prior41=read_tree(R041_BASELINE)
+            failures.extend(audit(before,prior39,F12_MODIFIABLE,F12_ADDITIONS))
+            failures.extend(audit_r039(prior39,prior40))
+            failures.extend(audit_r040(prior40,prior41))
+            failures.extend(audit_r041(prior41,after))
         else:
             failures.extend(audit(before,after,F12_MODIFIABLE,F12_ADDITIONS))
     else:

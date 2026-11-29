@@ -6,6 +6,9 @@ import hashlib
 import json
 import re
 import struct
+import subprocess
+import tempfile
+import shutil
 import sys
 import zipfile
 from pathlib import Path
@@ -48,7 +51,21 @@ def inspect_elf(stream, size):
         errors.append("no PT_LOAD segments")
     return alignments, errors
 
-def inspect_zip(path, require_coop=True):
+def check_ollama_origin(stream, size):
+    # Only the release builder applies this explicit gate, without weakening existing callers.
+    if not 0 < size <= 120 * 1024 * 1024:
+        return "Ollama binary exceeds audit bounds"
+    with tempfile.NamedTemporaryFile(suffix=".elf") as native:
+        shutil.copyfileobj(stream,native)
+        native.flush()
+        report=subprocess.run(["readelf","-dW",native.name],check=True,capture_output=True,text=True,timeout=15).stdout
+    path=re.findall(r"\(RUNPATH\).*?\[([^\]]+)\]",report)
+    required=re.findall(r"\(NEEDED\).*?\[([^\]]+)\]",report)
+    if path!=["${ORIGIN}"] or "libc++_shared.so" not in required or "(RPATH)" in report:
+        return "Ollama RUNPATH/C++ runtime contract is not exact"
+    return None
+
+def inspect_zip(path, require_coop=True, require_ollama_origin=False):
     kind = Path(path).suffix.lower()
     if kind not in (".apk", ".aab"):
         raise ValueError("expected .apk or .aab")
@@ -75,7 +92,12 @@ def inspect_zip(path, require_coop=True):
                     with package.open(item) as stream:
                         entry["load_alignments"], issues = inspect_elf(stream, item.file_size)
                     problems.extend(issues)
-                except (OSError, ValueError, struct.error, zipfile.BadZipFile) as exc:
+                    if require_ollama_origin and name == "libollama.so":
+                        with package.open(item) as content:
+                            wrong = check_ollama_origin(content, item.file_size)
+                        if wrong:
+                            problems.append(wrong)
+                except (OSError, ValueError, struct.error, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
                     problems.append(str(exc))
             if kind == ".apk" and item.compress_type == zipfile.ZIP_STORED:
                 raw.seek(item.header_offset)
@@ -106,9 +128,10 @@ def main():
     ap.add_argument("artifact")
     ap.add_argument("--report", required=True)
     ap.add_argument("--partial-payload", action="store_true")
+    ap.add_argument("--require-ollama-origin", action="store_true")
     args = ap.parse_args()
     try:
-        report = inspect_zip(args.artifact, not args.partial_payload)
+        report = inspect_zip(args.artifact, not args.partial_payload, args.require_ollama_origin)
     except Exception as exc:
         report = {"artifact": Path(args.artifact).name, "status": "FAIL", "errors": [str(exc)]}
     Path(args.report).write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
