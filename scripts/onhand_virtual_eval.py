@@ -141,6 +141,19 @@ def adb(*args, binary=False, timeout=30):
     r = subprocess.run(["adb", *args], capture_output=True, timeout=timeout, check=True)
     return r.stdout if binary else r.stdout.decode("utf-8", "strict").strip()
 
+def install_receipt(returncode, stdout, stderr):
+    """Recognize adb's bounded install protocol without disclosing paths or raw stderr."""
+    lines = stdout.splitlines()
+    banners = {"Performing Push Install", "Performing Streamed Install",
+               "Performing Incremental Install"}
+    lines = [line.strip() for line in lines if line.strip()]
+    reason = re.search(r"\b(INSTALL_FAILED_[A-Z0-9_]{1,70})\b", stdout + "\n" + stderr)
+    ok = (returncode == 0 and bool(lines) and lines[-1] == "Success"
+          and all(line in banners for line in lines[:-1]) and not stderr.strip())
+    return {"status": "PASS" if ok else "BLOCKED", "exit_code": returncode,
+            "banner": lines[0] if len(lines) > 1 and lines[0] in banners else None,
+            "failure_code": reason.group(1) if reason else None}
+
 def smoke(args):
     report = {"status":"BLOCKED", "commit":args.commit, "apk_sha256":args.apk_sha256,
               "environment":"ANDROID_EMULATOR", "checks":{}, "reason":None,
@@ -181,8 +194,13 @@ def smoke(args):
             subprocess.run(["apksigner","verify",str(args.apk)],capture_output=True,timeout=60,check=True)
             if any(line.strip()=="package:"+PACKAGE for line in shell("pm","list","packages",PACKAGE).splitlines()):
                 raise ValueError("existing installation; no overwrite or uninstall permitted")
-            if adb("-s",serial,"install","--no-streaming",str(args.apk),timeout=180).strip()!="Success":
-                raise ValueError("fresh installation failed")
+            install = subprocess.run(["adb","-s",serial,"install","--no-streaming",str(args.apk)],
+                                     capture_output=True, timeout=180, check=False, text=True,
+                                     encoding="utf-8", errors="replace")
+            receipt = install_receipt(install.returncode, install.stdout[:16384], install.stderr[:16384])
+            report["checks"]["install"] = receipt
+            if receipt["status"] != "PASS":
+                raise ValueError("fresh installation failed: " + (receipt["failure_code"] or "unrecognized adb result"))
             paths=shell("pm","path",PACKAGE).splitlines()
             if len(paths)!=1 or not paths[0].startswith("package:/"):
                 raise ValueError("installed APK path unavailable or split APK")

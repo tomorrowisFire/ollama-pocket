@@ -5,6 +5,20 @@ import unittest
 from pathlib import Path
 import onhand_virtual_eval as q
 
+class InstallReceiptTest(unittest.TestCase):
+    def test_exact_and_push_banner(self):
+        for data in ("Success\n", "Performing Push Install\r\nSuccess\r\n"):
+            self.assertEqual(q.install_receipt(0, data, "")["status"], "PASS")
+    def test_no_banner_spoof(self):
+        for data in ("Success\nPerforming Push Install", "XSuccess", "Error\nSuccess", "Success\nSuccess"):
+            self.assertEqual(q.install_receipt(0, data, "")["status"], "BLOCKED")
+    def test_exit_status_and_safe_diagnostic(self):
+        self.assertEqual(q.install_receipt(1, "Success", "")["status"], "BLOCKED")
+        self.assertEqual(q.install_receipt(0, "Success", "error")["status"], "BLOCKED")
+        r=q.install_receipt(1, "", "adb failed [INSTALL_FAILED_NO_MATCHING_ABIS] /path/hidden")
+        self.assertEqual(r["failure_code"], "INSTALL_FAILED_NO_MATCHING_ABIS")
+        self.assertNotIn("hidden",repr(r))
+
 class GateTest(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
