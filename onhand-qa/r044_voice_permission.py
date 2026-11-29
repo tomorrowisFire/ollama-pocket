@@ -12,17 +12,32 @@ VOICE_OPTIONS="Voice input"
 REVIEW="Review/edit each recognized turn before sending (recommended)"
 BARGE="Experimental hands-free interruption (wired headset only; speak again after playback stops)."
 SERIAL="emulator-5554"
+def permission_prompt_classifier(nodes):
+    parts=[n for n in nodes if n.get("package") in ANDROID_PERMISSION]
+    texts=[" ".join(n.get("text","").split()).casefold() for n in parts]
+    exact_ids={n.get("resource-id","").split(":id/")[-1] for n in parts if n.get("resource-id")}
+    speech=any("record audio" in a or "microphone" in a for a in texts)
+    app=any("onhand ai" in a for a in texts)
+    return {"platform_nodes":bool(parts),"exact_audio_words":speech,"exact_app_name":app,
+            "deny_id": "permission_deny_button" in exact_ids,
+            "foreground_allow_id":"permission_allow_foreground_only_button" in exact_ids,
+            "one_time_id":"permission_allow_one_time_button" in exact_ids,
+            "permission_message_id":"permission_message" in exact_ids,
+            "own_voice_button":qa.only_control(nodes,"Voice") is not None,
+            "own_voice_options":qa.own_text(nodes,VOICE_OPTIONS)}
 def system_permission_button(nodes,name):
+    if name not in {"permission_deny_button","permission_allow_foreground_only_button"}:return None
+    flags=permission_prompt_classifier(nodes)
+    name_flag={"permission_deny_button":"deny_id","permission_allow_foreground_only_button":"foreground_allow_id"}[name]
+    if not (flags["exact_audio_words"] and flags["exact_app_name"] and flags[name_flag]):return None
+    permitted_ids={pkg+":id/"+name for pkg in ANDROID_PERMISSION}
     rows=[]
     for n in nodes:
-        pkg=n.get("package","")
-        if pkg not in ANDROID_PERMISSION or n.get("resource-id")!=pkg+":id/"+name:continue
+        if n.get("package") not in ANDROID_PERMISSION or n.get("resource-id") not in permitted_ids:continue
         if n.get("clickable")!="true" or n.get("enabled")!="true":continue
         box=qa.rect_of(n)
         if box and box[2]>box[0] and box[3]>box[1]:rows.append(((box[0]+box[2])//2,(box[1]+box[3])//2))
-    msg=any(n.get("package") in ANDROID_PERMISSION and "onhand ai" in n.get("text","").casefold() and
-            ("record audio" in n.get("text","").casefold() or "microphone" in n.get("text","").casefold()) for n in nodes)
-    return rows[0] if msg and len(rows)==1 else None
+    return rows[0] if len(rows)==1 else None
 
 def permission_state(serial):
     text=q.adb("-s",serial,"shell","dumpsys","package",q.PACKAGE,timeout=8)
@@ -30,7 +45,7 @@ def permission_state(serial):
     if len(seq)!=1:raise ValueError("known_permission_state_missing")
     return seq[0]=="true"
 
-def scenario():
+def scenario(out):
     serial=SERIAL
     r={"status":"BLOCKED","steps":[],"scope":"Exact signed app offline microphone permission UI and cancellation; no recording, STT, playback, audio run or product score."}
     def shell(*args):return q.adb("-s",serial,"shell",*args,timeout=8)
@@ -38,6 +53,18 @@ def scenario():
         if not v:raise ValueError(k)
     def see(f,k):
         n,_=qa.wait_ui(serial,f,tries=8)
+        if n is None:
+            try:
+                actual=qa.ui_nodes(serial)
+                r["observed_allowed_flags"]=permission_prompt_classifier(actual)
+                activity=shell("dumpsys","window")
+                r["window_indicates_android_permission_role"]=any("GrantPermissionsActivity" in line and
+                    any(pkg in line for pkg in ANDROID_PERMISSION) for line in activity.splitlines() if "mCurrentFocus" in line)
+                if r["window_indicates_android_permission_role"] or qa.own_text(actual,"Normal chat"):
+                    screenshot=out/"voice-synthetic-failure.png"
+                    qa.bounded_screen(serial,screenshot)
+                    if screenshot.is_file():r["synthetic_screenshot"]=qa.evidence(screenshot,out)
+            except (ValueError,OSError,ET.ParseError,subprocess.SubprocessError):pass
         need(n is not None,k)
         return n
     started=False;stage="exact_offline_fresh_permission"
@@ -113,6 +140,6 @@ if __name__=="__main__":
     if q.smoke(x)!=0:raise SystemExit(1)
     smoke=json.loads((s/"smoke.json").read_text())
     if smoke.get("checks",{}).get("installed_apk_sha256")!=APK:raise SystemExit(1)
-    r=scenario()
+    r=scenario(a.out)
     q.write_json(a.out/"voice-permission.json",{**qa.bind(t),**r})
     raise SystemExit(r["status"]!="PASS")

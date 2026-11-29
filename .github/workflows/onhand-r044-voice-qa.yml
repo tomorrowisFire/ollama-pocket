@@ -133,6 +133,7 @@ jobs:
           path: |
             ${{ runner.temp }}/onhand-qa/boot-status.log
             ${{ runner.temp }}/onhand-qa/r044-voice/voice-permission.json
+            ${{ runner.temp }}/onhand-qa/r044-voice/voice-synthetic-failure.png
             ${{ runner.temp }}/onhand-qa/r044-voice/smoke/smoke.json
           if-no-files-found: warn
           retention-days: 7
