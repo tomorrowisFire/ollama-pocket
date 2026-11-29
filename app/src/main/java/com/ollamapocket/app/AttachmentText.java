@@ -114,7 +114,13 @@ final class AttachmentText {
     static final class Prefix {
         final String text;
         final boolean partial;
-        Prefix(String text,boolean partial){this.text=text;this.partial=partial;}
+        // Office/ZIP extraction may begin with generated record labels. A positive
+        // offset marks the first retained useful body code point, not those labels.
+        final int firstBodyEnd;
+        Prefix(String text,boolean partial){this(text,partial,0);}
+        Prefix(String text,boolean partial,int firstBodyEnd){
+            this.text=text;this.partial=partial;this.firstBodyEnd=firstBodyEnd;
+        }
         Prefix bounded(int limit)throws Failure{
             if(limit<1||!hasContent(text))throw new Failure(Problem.EMPTY);
             int end=Math.min(limit,text.length());
@@ -122,8 +128,8 @@ final class AttachmentText {
             if(end<=0)throw new Failure(Problem.EMPTY);
             String retained=text.substring(0,end);
             // The boundary look-ahead may be the only nonblank text. It is not retained evidence.
-            if(!hasContent(retained))throw new Failure(Problem.EMPTY);
-            return new Prefix(retained,partial||end<text.length());
+            if(!hasContent(retained)||firstBodyEnd>end)throw new Failure(Problem.EMPTY);
+            return new Prefix(retained,partial||end<text.length(),firstBodyEnd);
         }
     }
     /** Read one bounded extracted prefix per selected file. Existing single-window path is unchanged. */

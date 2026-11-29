@@ -115,8 +115,12 @@ public final class OfficeTextTest {
         bad("bad.zip",zip("src//unsafe.py","x"),AttachmentText.Problem.INVALID);
         bad("empty.zip",zip("main.exe","not source",".env","secret"),AttachmentText.Problem.EMPTY);
         bad("bad.zip",new byte[]{1,2,3},AttachmentText.Problem.INVALID);
-        var shortBundle=AttachmentText.readPrefix("project.zip",new ByteArrayInputStream(sourceBundle),AttachmentText.Encoding.UNICODE,64);
-        ok(shortBundle.partial&&shortBundle.text.length()<=64,"Bounded ZIP batch prefix");
+        try{
+            AttachmentText.readPrefix("project.zip",new ByteArrayInputStream(sourceBundle),AttachmentText.Encoding.UNICODE,64);
+            throw new AssertionError("Generated ZIP header mistaken for source body");
+        }catch(AttachmentText.Failure e){ok(e.problem==AttachmentText.Problem.EMPTY,"Header-only ZIP prefix rejected");}
+        var shortBundle=AttachmentText.readPrefix("project.zip",new ByteArrayInputStream(sourceBundle),AttachmentText.Encoding.UNICODE,256);
+        ok(shortBundle.partial&&shortBundle.text.length()<=256&&shortBundle.text.contains("print("),"Bounded ZIP prefix with actual source");
         byte[] bigSource=zip("src/large.log","a".repeat(10000)+"OMITTED_TAIL","src/next.py","next code");
         var excerpt=AttachmentText.readPrefix("source.zip",new ByteArrayInputStream(bigSource),AttachmentText.Encoding.UNICODE,12000);
         ok(excerpt.partial&&excerpt.text.contains("next code")&&!excerpt.text.contains("OMITTED_TAIL"),"Entry prefix limits and subsequent entries");
@@ -147,6 +151,26 @@ public final class OfficeTextTest {
         var safePrefix=AttachmentText.readPrefix("unicode.zip",new ByteArrayInputStream(zip("a.py",unicode)),AttachmentText.Encoding.UNICODE,12000);
         ok(safePrefix.text.contains("positions 1–5999; PARTIAL PREFIX")&&!safePrefix.text.contains("\uD83D"),
                 "Surrogate-safe per-entry scope matches actual retained prefix");
+        String header="[ZIP entry: a.py]\n[ZIP entry scope: decoded UTF-16 positions 1–1; COMPLETE DECODED TEXT; outer extraction window may omit content]\n";
+        byte[] tiny=zip("a.py","x");
+        try{
+            AttachmentText.readPrefix("tiny.zip",new ByteArrayInputStream(tiny),AttachmentText.Encoding.UNICODE,header.length());
+            throw new AssertionError("Lookahead body not actually retained");
+        }catch(AttachmentText.Failure e){ok(e.problem==AttachmentText.Problem.EMPTY,"ZIP lookahead is not retained evidence");}
+        var retained=AttachmentText.readPrefix("tiny.zip",new ByteArrayInputStream(tiny),AttachmentText.Encoding.UNICODE,header.length()+1);
+        ok(retained.text.equals(header+"x")&&retained.partial,"Exactly retained first body");
+        byte[] docBody=zip("word/document.xml",doc(para("text")));
+        try{
+            AttachmentText.readPrefix("body.docx",new ByteArrayInputStream(docBody),AttachmentText.Encoding.UNICODE,12);
+            throw new AssertionError("Generated paragraph heading is not a body");
+        }catch(AttachmentText.Failure e){ok(e.problem==AttachmentText.Problem.EMPTY,"Word heading-only prefix rejected");}
+        String wordLabel="[Paragraph 1] ";
+        try{
+            AttachmentText.readPrefix("body.docx",new ByteArrayInputStream(docBody),AttachmentText.Encoding.UNICODE,wordLabel.length());
+            throw new AssertionError("Word lookahead-only body");
+        }catch(AttachmentText.Failure e){ok(e.problem==AttachmentText.Problem.EMPTY,"Word lookahead is not retained evidence");}
+        ok(AttachmentText.readPrefix("body.docx",new ByteArrayInputStream(docBody),AttachmentText.Encoding.UNICODE,
+                wordLabel.length()+1).text.equals(wordLabel+"t"),"Word retained body prefix");
         System.out.println("OfficeTextTest PASS: "+n+" assertions");
     }
 }

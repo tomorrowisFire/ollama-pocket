@@ -48,7 +48,9 @@ final class OfficeText {
     static AttachmentText.Result read(String name,InputStream source,int segment)throws IOException{
         if(segment<1||segment>DocumentWindow.MAX_OFFICE_SEGMENTS)throw bad(AttachmentText.Problem.RANGE);
         AttachmentText.Prefix prefix=extract(name,source,DocumentWindow.prefixLimit(segment));
-        return AttachmentText.Result.window(name,DocumentWindow.select(prefix.text,segment,prefix.partial),true);
+        DocumentWindow.Slice slice=DocumentWindow.select(prefix.text,segment,prefix.partial);
+        if(segment==1&&prefix.firstBodyEnd>slice.end)throw bad(AttachmentText.Problem.EMPTY);
+        return AttachmentText.Result.window(name,slice,true);
     }
     static AttachmentText.Prefix extract(String name,InputStream source,int limit)throws IOException{
         if(limit<1||limit>DocumentWindow.prefixLimit(DocumentWindow.MAX_OFFICE_SEGMENTS))throw bad(AttachmentText.Problem.RANGE);
@@ -92,8 +94,7 @@ final class OfficeText {
                 parse(content,new Odf(out,type));
                 out.partial=true; // style, layout and repeated cell expansion are deliberately omitted.
             }
-            if(!out.hasData)throw bad(AttachmentText.Problem.EMPTY);
-            return new AttachmentText.Prefix(out.text.toString(),out.partial);
+            return out.prefix(false);
         }catch(AttachmentText.Failure e){throw e;}
         catch(InterruptedIOException e){throw e;}
         catch(OutOfMemoryError allocation){throw large();}
@@ -161,8 +162,7 @@ final class OfficeText {
             }
             raw.drain();
         }
-        if(!out.hasData)throw bad(AttachmentText.Problem.EMPTY);
-        return new AttachmentText.Prefix(out.text.toString(),true);
+        return out.prefix(true);
     }
     private static boolean safeArchivePath(String name,boolean directory){
         if(name==null||name.isEmpty()||name.length()>512||name.startsWith("/")||name.indexOf('\\')>=0||name.indexOf(':')>=0)return false;
@@ -290,7 +290,8 @@ final class OfficeText {
         void chars(char[] c,int start,int len)throws SAXException{}
     }
     private static final class Excerpt{
-        final StringBuilder text=new StringBuilder();boolean partial,hasData,sealed;
+        final StringBuilder text=new StringBuilder();boolean partial,sealed;
+        int firstBodyEnd;
         final int limit;
         Excerpt(int limit){this.limit=limit;}
         void add(String value){
@@ -303,7 +304,24 @@ final class OfficeText {
         }
         void record(String label,String value){
             if(!AttachmentText.hasContent(value))return;
-            hasData=true;add(label);add(value);add("\n");
+            add(label);
+            int bodyStart=text.length();
+            add(value);
+            // Check only actual retained record values, never a generated heading.
+            // Keep the existing concatenated extraction offsets and clipping rules.
+            if(firstBodyEnd==0){
+                for(int i=bodyStart;i<text.length();){
+                    int cp=text.codePointAt(i);i+=Character.charCount(cp);
+                    if(cp>0x20&&cp!=0x85&&!Character.isWhitespace(cp)&&!Character.isSpaceChar(cp)){
+                        firstBodyEnd=i;break;
+                    }
+                }
+            }
+            add("\n");
+        }
+        AttachmentText.Prefix prefix(boolean alwaysPartial)throws AttachmentText.Failure{
+            if(firstBodyEnd==0)throw bad(AttachmentText.Problem.EMPTY);
+            return new AttachmentText.Prefix(text.toString(),alwaysPartial||partial,firstBodyEnd);
         }
     }
     private static final class Word extends Handler{
