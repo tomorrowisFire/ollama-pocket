@@ -6,6 +6,7 @@ Review packets are requests, not completed independent evaluations.
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import time
@@ -259,7 +260,7 @@ def android_picker_choice(nodes, title, choice):
     for listing in nodes:
         if (owned(listing) and listing.get("class") == "android.widget.ListView" and
                 target[0] in list(listing.iter("node")) and
-                target[0].get("class") == "android.widget.CheckedTextView"):
+                target[0].get("class") in ("android.widget.CheckedTextView","android.widget.TextView")):
             rect=re.fullmatch(r"\[(\d{1,5}),(\d{1,5})\]\[(\d{1,5}),(\d{1,5})\]",target[0].get("bounds",""))
             if rect:
                 x1,y1,x2,y2=map(int,rect.groups())
@@ -416,6 +417,160 @@ def chat_attachment_gate(serial):
         return result
 
 
+MODEL_FIXTURE_SHA = "047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b"
+MODEL_FIXTURE_NAME = "stories260K.gguf"
+SYNTHETIC_FILE = "OnHand-QA-local-note.txt"
+SYNTHETIC_TEXT = "Local QA sample. Alder desk count is 17. No personal data."
+
+def rect_of(node):
+    m=re.fullmatch(r"\[(\d{1,5}),(\d{1,5})\]\[(\d{1,5}),(\d{1,5})\]",node.get("bounds",""))
+    if m:
+        x1,y1,x2,y2=map(int,m.groups())
+        if x1<x2 and y1<y2:
+            return x1,y1,x2,y2
+    return None
+
+def document_control(nodes,text):
+    # Only Android's local picker and exact positive labels.
+    rows=[n for n in nodes if n.get("package") in DOC_UI and n.get("enabled")=="true" and
+          text in (n.get("text"),n.get("content-desc"))]
+    if len(rows)!=1:
+        return None
+    node=rows[0]
+    candidates=[n for n in nodes if n.get("package")==node.get("package") and
+                n.get("clickable")=="true" and n.get("enabled")=="true" and node in list(n.iter("node"))]
+    bounds=rect_of(node)
+    if not bounds or not candidates:
+        return None
+    x1,y1,x2,y2=bounds
+    return ((x1+x2)//2,(y1+y2)//2)
+
+def local_picker_file(serial,name):
+    local,why=wait_ui(serial,lambda ns:any(n.get("package") in DOC_UI for n in ns))
+    if local is None:
+        return False,"local_document_picker_not_confirmed"
+    point=document_control(local,name)
+    if point is None:
+        downloads=document_control(local,"Downloads")
+        if downloads is None:
+            roots=document_control(local,"Show roots") or document_control(local,"Open navigation drawer")
+            if roots is not None:
+                tap(serial,roots)
+                local,why=wait_ui(serial,lambda ns:document_control(ns,"Downloads") is not None)
+                if local is not None:downloads=document_control(local,"Downloads")
+        if downloads is None:
+            return False,"local_downloads_root_not_visible"
+        tap(serial,downloads)
+        local,why=wait_ui(serial,lambda ns:document_control(ns,name) is not None)
+        if local is None:return False,"exact_fixture_not_visible"
+        point=document_control(local,name)
+    tap(serial,point)
+    return True,None
+
+def import_control(serial):
+    for _ in range(6):
+        nodes=ui_nodes(serial)
+        if not own_text(nodes,"Models") and not any(n.get("package")==q.PACKAGE and
+                                                   n.get("content-desc")==APP_HOME for n in nodes):
+            return None
+        point=only_control(nodes,"Import GGUF file")
+        if point is not None:return point
+        scroll=[rect_of(n) for n in nodes if n.get("package")==q.PACKAGE and n.get("scrollable")=="true"
+                and n.get("class")=="android.widget.ScrollView"]
+        scroll=[r for r in scroll if r and r[3]-r[1]>=130]
+        if len(scroll)!=1:return None
+        x1,y1,x2,y2=scroll[0];x=(x1+x2)//2
+        q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+(y2-y1)*8//10),
+              str(x),str(y1+(y2-y1)*3//10),"430")
+        time.sleep(.45)
+    return None
+
+def model_document_seed(serial,out):
+    result={"status":"NOT_RUN","steps":[]}
+    path=Path(os.environ["ONHAND_QA_MODEL_FIXTURE"]) if os.environ.get("ONHAND_QA_MODEL_FIXTURE") else None
+    if path is None:
+        return {**result,"reason":"pinned_host_fixture_unavailable"}
+    stage="offline_fixture_attestation"
+    dev_model="/sdcard/Download/"+MODEL_FIXTURE_NAME
+    dev_doc="/sdcard/Download/"+SYNTHETIC_FILE
+    def shell(*cmd,timeout=30):
+        return q.adb("-s",serial,"shell",*cmd,timeout=timeout)
+    def failed(reason):
+        return {**result,"status":"PARTIAL" if result["steps"] else "BLOCKED","failure_stage":stage,"reason":reason}
+    def passed(case):
+        result["steps"].append({"case":case,"status":"PASS"})
+    try:
+        if path.name!=MODEL_FIXTURE_NAME or not path.is_file() or not 0<path.stat().st_size<=2_000_000 or q.sha256(path)!=MODEL_FIXTURE_SHA:
+            return failed("fixture_sha_or_size_mismatch")
+        if any(shell("settings","get","global",k)!=v for k,v in
+               (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
+            return failed("offline_lock_not_verified")
+        src=path.parent/SYNTHETIC_FILE
+        with src.open("x",encoding="utf8") as f:f.write(SYNTHETIC_TEXT+"\n")
+        for p,d,expected in ((path,dev_model,MODEL_FIXTURE_SHA),(src,dev_doc,q.sha256(src))):
+            q.adb("-s",serial,"push",str(p),d)
+            if shell("sha256sum",d).split()[0:1]!=[expected]:
+                return failed("guest_staged_bytes_mismatch")
+        passed("pinned public GGUF and fabricated local text staged in offline Android")
+        stage="open_model_import"
+        nodes,why=wait_ui(serial,lambda ns:only_control(ns,"Open chat history and menu") is not None)
+        if nodes is None:return failed(why)
+        tap(serial,only_control(nodes,"Open chat history and menu"))
+        nodes,why=wait_ui(serial,lambda ns:only_control(ns,"Models") is not None)
+        if nodes is None:return failed(why)
+        tap(serial,only_control(nodes,"Models"))
+        nodes,why=wait_ui(serial,lambda ns:own_text(ns,"Models"))
+        if nodes is None:return failed(why)
+        point=import_control(serial)
+        if point is None:return failed("import_control_not_visible")
+        tap(serial,point)
+        stage="choose_local_gguf"
+        yes,why=local_picker_file(serial,MODEL_FIXTURE_NAME)
+        if not yes:return failed(why)
+        passed("selected pinned model in the real Android local file picker")
+        stage="observe_registered_model"
+        def registration(ns):
+            return any(n.get("package")==q.PACKAGE and re.search(r"GGUF (?:registered|import failed):",n.get("text",""))
+                       for n in ns)
+        screen,why=wait_ui(serial,registration,tries=12)
+        if screen is None:return failed("register_result_not_observed")
+        if not any(n.get("package")==q.PACKAGE and "GGUF registered:" in n.get("text","") for n in screen):
+            return failed("app_visible_gguf_registration_error")
+        passed("actual app confirmed local GGUF registration")
+        stage="local_text_attachment"
+        point=only_control(screen,APP_HOME)
+        if point is None:return failed("same_home_control_not_visible")
+        tap(serial,point)
+        ns,why=wait_ui(serial,lambda s:own_text(s,"Normal chat") and only_control(s,"Attach file") is not None)
+        if ns is None:return failed(why)
+        tap(serial,only_control(ns,"Attach file"))
+        ns,why=wait_ui(serial,lambda s:android_picker_choice(s,"Attach file","Text / Office / PDF text")[0] is not None)
+        if ns is None:return failed("attachment_modal_not_confirmed")
+        tap(serial,android_picker_choice(ns,"Attach file","Text / Office / PDF text")[0])
+        ns,why=wait_ui(serial,lambda s:own_text(s,"Text / Office / PDF text") and
+                       (only_control(s,"OK") or only_control(s,"Ok")) is not None)
+        if ns is None:return failed("attachment_range_not_confirmed")
+        tap(serial,only_control(ns,"OK") or only_control(ns,"Ok"))
+        yes,why=local_picker_file(serial,SYNTHETIC_FILE)
+        if not yes:return failed(why)
+        stage="local_excerpt_review"
+        ns,why=wait_ui(serial,lambda s:own_text(s,"Preview extracted text") and
+                       any(n.get("package")==q.PACKAGE and SYNTHETIC_TEXT in n.get("text","") for n in s))
+        if ns is None:return failed("exact_review_contents_not_observed")
+        passed("actual secure preview contains the exact fabricated local text")
+        point=only_control(ns,"Add excerpt to question") or only_control(ns,"ADD EXCERPT TO QUESTION")
+        if point is None:return failed("explicit_insert_control_not_visible")
+        tap(serial,point)
+        stage="draft_insertion"
+        ns,why=wait_ui(serial,lambda s:any(n.get("package")==q.PACKAGE and n.get("class")=="android.widget.EditText" and
+                                          SYNTHETIC_TEXT in n.get("text","") for n in s))
+        if ns is None:return failed("same_local_draft_excerpt_not_observed")
+        passed("only explicit review action inserted the sample into the local draft")
+        return {**result,"status":"PARTIAL","scope":"Micro-model registration and fabricated TXT path only; no inference result or score."}
+    except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError,IndexError) as e:
+        return failed(type(e).__name__)
+
+
 def execute(t, apk_dir, out):
     out.mkdir(parents=True,exist_ok=False)
     smoke_dir=out/"smoke"
@@ -433,6 +588,7 @@ def execute(t, apk_dir, out):
     observations=[]
     functional={"status":"NOT_RUN","steps":[]}
     locale={"status":"NOT_RUN","steps":[]}
+    model_docs={"status":"NOT_RUN","steps":[]}
     chat_doc={"chat":{"status":"NOT_RUN","steps":[]},"attachment":{"status":"NOT_RUN","steps":[]}}
     if code==0 and smoke.get("status")=="PASS":
         devices=[line.split()[0] for line in q.adb("devices").splitlines()[1:]
@@ -442,6 +598,7 @@ def execute(t, apk_dir, out):
             if len(functional["steps"]) >= 3 and functional["steps"][-1]["case"] == "actual tap opens settings and exposes a settings heading":
                 chat_doc=chat_attachment_gate(devices[0])
                 locale=locale_seed(devices[0])
+                model_docs=model_document_seed(devices[0],out)
             if locale.get("failure_stage"):
                 try:
                     bounded_screen(devices[0],out/"locale-failure.png")
@@ -450,6 +607,7 @@ def execute(t, apk_dir, out):
             observations=capture_ui(devices[0],out)
     q.write_json(out/"functional-seed.json",{**bind(t),**functional})
     q.write_json(out/"locale-seed.json",{**bind(t),**locale})
+    q.write_json(out/"model-document-seed.json",{**bind(t),**model_docs})
     q.write_json(out/"chat-attachment-seed.json",{**bind(t),**chat_doc})
     q.write_json(out/"ui-observations.json",{"scope":"Automated screen capture only; not independent visual evaluation","observations":observations})
     identity=bind(t)

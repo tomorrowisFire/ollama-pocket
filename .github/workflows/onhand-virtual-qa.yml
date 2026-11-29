@@ -31,6 +31,22 @@ jobs:
           set -euo pipefail
           PYTHONPATH=scripts python tests/test_onhand_virtual_eval.py
           python scripts/onhand_qa_session.py acquire --target docs/onhand-virtual-target.json --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/onhand-apk"
+      - name: Stage bounded public GGUF fixture on host
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/onhand-model-fixture" "$RUNNER_TEMP/onhand-qa"
+          p="$RUNNER_TEMP/onhand-model-fixture/stories260K.gguf"
+          hash=047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b
+          url='https://huggingface.co/ggml-org/tiny-llamas/resolve/def3e2dd70df35ecbf6403ea347de4c5977220c1/stories260K.gguf'
+          if curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 25 --max-filesize 2000000 "$url" -o "$p.partial" &&
+             printf '%s  %s\n' "$hash" "$p.partial" | sha256sum -c --status; then
+            mv "$p.partial" "$p"
+            echo "ONHAND_QA_MODEL_FIXTURE=$p" >> "$GITHUB_ENV"
+            echo "pinned public fixture ready" > "$RUNNER_TEMP/onhand-qa/model-fixture-status.log"
+          else
+            rm -f "$p.partial"
+            echo "pinned fixture unavailable; no model substitution" > "$RUNNER_TEMP/onhand-qa/model-fixture-status.log"
+          fi
       - name: Provision disposable Android API 35 emulator
         run: |
           set -euo pipefail
