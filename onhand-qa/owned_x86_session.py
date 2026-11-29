@@ -85,6 +85,55 @@ def failure_only_actual_owned_control(serial, tag, verify_offline):
     finally:
         conn.close();q.adb("-s",serial,"forward","--remove","tcp:"+host_port)
 
+def transcript_scroll_point(nodes):
+    # Only the signed app's normal chat ScrollView directly above empty composer.
+    editor=qa.composer(nodes)
+    if editor is None or not qa.own_text(nodes,"Normal chat") or qa.only_control(nodes,qa.APP_HOME) is None:
+        return None
+    candidates=[]
+    for n in nodes:
+        if n.get("package")!=q.PACKAGE or n.get("class")!="android.widget.ScrollView" or n.get("scrollable")!="true":
+            continue
+        rect=qa.rect_of(n)
+        if not rect:continue
+        x1,y1,x2,y2=rect
+        if (x2-x1)<160 or (y2-y1)<170 or y2>=editor[1] or not x1<editor[0]<x2:
+            continue
+        if any(x.get("package")==q.PACKAGE and x.get("class")=="android.widget.TextView" and
+                20<=len(x.get("text",""))<=20000 for x in n.iter("node")):
+            candidates.append(rect)
+    return candidates[0] if len(candidates)==1 else None
+
+
+def read_completed_transcript(serial, is_current_chat, receipt, phase, expected=None):
+    gestures=0
+    evidence={"bounded_own_chat_scrolls":0,"actual_latest_button_taps":0}
+    receipt[phase+"_navigation"]=evidence
+    for i in range(27):
+        try:
+            ns=qa.ui_nodes(serial)
+            if is_current_chat(ns):
+                answer=completed_visible_answer(ns)
+                if answer is not None and (expected is None or answer==expected):
+                    return answer
+                is_pending=qa.only_control(ns,"Stop") is not None
+                if not is_pending and qa.composer(ns) is not None and gestures<7:
+                    latest=qa.only_control(ns,"Jump to latest reply")
+                    bounds=transcript_scroll_point(ns)
+                    if latest is not None and evidence["actual_latest_button_taps"]==0:
+                        qa.tap(serial,latest);evidence["actual_latest_button_taps"]+=1;gestures+=1
+                    elif bounds is not None:
+                        x1,y1,x2,y2=bounds
+                        x=x1+(x2-x1)*9//10
+                        q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+(y2-y1)*8//10),
+                              str(x),str(y1+(y2-y1)*2//10),"390",timeout=7)
+                        evidence["bounded_own_chat_scrolls"]+=1;gestures+=1
+        except (OSError,ValueError,ET.ParseError,subprocess.SubprocessError):
+            pass
+        if i<26:time.sleep(.6)
+    return None
+
+
 def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     def seen(f, reason, tries=9):
         nodes,_=qa.wait_ui(serial,f,tries=tries)
@@ -113,14 +162,22 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     q.adb("-s",serial,"shell","input","text","Once%supon%sa%stime.")
     prompt=seen(lambda ns:selected(ns) and staged(ns) and qa.only_control(ns,"Send") is not None,"exact plain synthetic question or Send absent")
     qa.tap(serial,qa.only_control(prompt,"Send"))
-    reply=seen(lambda ns:selected(ns) and completed_visible_answer(ns) is not None and not staged(ns),"actual completed assistant answer not observed",tries=19)
-    witness=completed_visible_answer(reply)
+    def correct_chat(ns):
+        return selected(ns) and qa.own_text(ns,"Normal chat") and qa.only_control(ns,qa.APP_HOME) is not None and not staged(ns)
+    witness=read_completed_transcript(serial,correct_chat,receipt,"after_send")
+    need(witness is not None,"actual completed assistant answer not observed")
     receipt["visible_reply"]=witness
     verify_offline()
+    pid_before=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
+    need(re.fullmatch(r"[1-9]\d{0,6}",pid_before) is not None,"cold launch requires exact prior process")
     q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
     need(q.launch_explicit(serial)["status"]=="PASS","cold launch failed")
-    cold=seen(lambda ns:selected(ns) and completed_visible_answer(ns)==witness and not staged(ns),"actual cold view did not reproduce answer digest",tries=12)
-    receipt["after_cold"]=completed_visible_answer(cold)
+    pid_after=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
+    need(re.fullmatch(r"[1-9]\d{0,6}",pid_after) is not None and pid_after!=pid_before,"cold launch did not create new app process")
+    receipt["cold_verified_new_process"]=True
+    cold=read_completed_transcript(serial,correct_chat,receipt,"after_restart",expected=witness)
+    need(cold is not None,"actual cold view did not reproduce answer digest")
+    receipt["after_cold"]=cold
     verify_offline()
     receipt["status"]="PASS"
 
