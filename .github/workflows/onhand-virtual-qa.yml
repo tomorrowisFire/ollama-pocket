@@ -103,7 +103,27 @@ jobs:
           adb -s emulator-5554 shell cmd connectivity airplane-mode enable
           adb -s emulator-5554 shell svc wifi disable
           adb -s emulator-5554 shell svc data disable
-          adb -s emulator-5554 shell settings put global mobile_data 0
+          # Wait for asynchronous Android service updates before allowing any app launch.
+          # Values are still rechecked in the exact smoke harness.
+          for attempt in $(seq 1 30); do
+            airplane=$(adb -s emulator-5554 shell settings get global airplane_mode_on | tr -d '\r')
+            wifi=$(adb -s emulator-5554 shell settings get global wifi_on | tr -d '\r')
+            mobile=$(adb -s emulator-5554 shell settings get global mobile_data | tr -d '\r')
+            for k in "$airplane" "$wifi" "$mobile"; do
+              case "$k" in ''|null|0|1|2|3) ;; *) exit 1;; esac
+            done
+            printf 'offline probe %s: airplane=%s wifi=%s mobile=%s\n' "$attempt" "$airplane" "$wifi" "$mobile" >> "$RUNNER_TEMP/onhand-qa/boot-status.log"
+            if [[ "$airplane/$wifi/$mobile" == "1/0/0" ]]; then break; fi
+            adb -s emulator-5554 shell svc wifi disable
+            adb -s emulator-5554 shell svc data disable
+            if [[ "$wifi" == "null" ]]; then adb -s emulator-5554 shell settings put global wifi_on 0; fi
+            adb -s emulator-5554 shell settings put global mobile_data 0
+            sleep 2
+          done
+          if [[ "$airplane/$wifi/$mobile" != "1/0/0" ]]; then
+            tail -n 8 "$RUNNER_TEMP/onhand-qa/boot-status.log"
+            exit 1
+          fi
           python scripts/onhand_qa_session.py execute --target docs/onhand-virtual-target.json --apk-dir "$RUNNER_TEMP/onhand-apk" --out "$RUNNER_TEMP/onhand-qa/session"
       - name: Preserve bounded synthetic QA evidence
         if: always()
