@@ -12,6 +12,7 @@ MODEL="onhand-qa-fixture-no-external-model"
 FAKE="ONHAND-QA-NOT-A-REAL-KEY"
 LOCAL="OnHandLocalCannotEnterCloud7"
 CLOUD="OnHandCloudPreviewOnly91"
+HEADER_CLOUD="Cloud AI · external API"
 REMEMBER="Save key encrypted on this device"
 DEST="https://api.openai.com/v1/responses"
 NOTICE="Send this cloud conversation to OpenAI? 1 message(s), including the new question, will be sent."
@@ -39,6 +40,11 @@ def cloud_input(ns,value=None):
 def cloud_scene(ns):
     return (qa.only_control(ns,TITLE) is not None and not qa.own_text(ns,REVIEW)
           and (qa.own_text(ns,"Choose provider and model") or any(t=="OpenAI · "+MODEL for t in names(ns))))
+def return_toggle(nodes):
+    if not cloud_scene(nodes) or cloud_input(nodes,CLOUD) is None:return None
+    possible={p for label in ("Local chat",HEADER_CLOUD) if (p:=qa.only_control(nodes,label)) is not None}
+    return possible.pop() if len(possible)==1 else None
+
 def clear_remember(nodes):
     s=[n for n in own(nodes) if n.get("class")=="android.widget.CheckBox" and n.get("text")==REMEMBER]
     return True if len(s)==1 and s[0].get("checked")=="false" else None
@@ -112,7 +118,7 @@ def read_scene():
         ns=see(lambda z:home(z) and qa.composer(z,LOCAL),"local_marker_no_show")
         only_ime_back()
         phase="cloud_open_without_local_draft"
-        ck="Cloud AI · external API"
+        ck=HEADER_CLOUD
         ns=see(lambda z:home(z) and qa.composer(z,LOCAL) and qa.only_control(z,ck),"no_known_cloud_entry")
         qa.tap(S,qa.only_control(ns,ck))
         ns=see(lambda z:cloud(z) and cloud_input(z) and LOCAL not in "\n".join(names(z)),"cloud_blank_not_clear")
@@ -155,12 +161,14 @@ def read_scene():
         qa.tap(S,qa.only_control(modal,"Cancel") or qa.only_control(modal,"CANCEL"))
         ns=see(lambda z:cloud(z) and cloud_input(z,CLOUD),"cancel_cloud_draft_not_restored")
         receipt["steps"].append("Canceled the real review without pressing its Send; cloud draft remained unchanged")
-        if qa.only_control(ns,"Local chat"):
-            qa.tap(S,qa.only_control(ns,"Local chat"))
-        else:
-            # Same exact CloudChatPanel known; app Back is a documented return with no provider dispatch.
-            shell("input","keyevent","KEYCODE_BACK")
-        see(lambda z:home(z) and qa.composer(z,LOCAL) and CLOUD not in "\n".join(names(z)),"local_draft_not_preserved")
+        phase="return_via_bound_header_cloud_toggle"
+        only_ime_back()
+        ns=see(return_toggle,"exact_cloud_header_switch_not_visible")
+        # Activity's header cloud switch toggles both modes. Depending on refresh, its
+        # content description can still be the exact previously observed entry caption.
+        receipt["return_control_labeled_local"]=qa.only_control(ns,"Local chat") is not None
+        qa.tap(S,return_toggle(ns))
+        see(lambda z:home(z) and qa.composer(z,LOCAL) and CLOUD not in "\n".join(names(z)),"local_draft_not_preserved_after_explicit_toggle")
         offline()
         receipt["steps"].append("Returned to exact unchanged synthetic original local draft")
         need(all(flags.values()),"one_or_more_bounded_review_fields_not_observed")
@@ -175,6 +183,7 @@ def read_scene():
             receipt["recovery"]["cloud_known_panel"]=bool(cloud(nn))
             receipt["recovery"]["cloud_initial_instruction_present"]=qa.own_text(nn,"Choose provider and model")
             receipt["recovery"]["local_return_action_visible"]=qa.only_control(nn,"Local chat") is not None
+            receipt["recovery"]["original_header_switch_visible"]=qa.only_control(nn,"Cloud AI · external API") is not None
             receipt["recovery"]["api_manager_action_visible"]=qa.only_control(nn,TITLE) is not None
             receipt["recovery"]["explicit_blank_cloud_composer"]=cloud_input(nn) is not None
             receipt["recovery"]["regular_blank_composer"]=qa.composer(nn) is not None
