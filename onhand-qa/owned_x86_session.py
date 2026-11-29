@@ -49,9 +49,23 @@ def failure_only_actual_owned_control(serial, tag, verify_offline):
     conn=http.client.HTTPConnection("127.0.0.1",int(host_port),timeout=24)
     try:
         payload=json.dumps({"model":tag,"messages":[{"role":"user","content":"Once upon a time."}],
-                            "stream":False,"options":{"num_predict":12,"temperature":0}})
+                            "stream":True,"options":{"num_predict":12,"temperature":0}})
         conn.request("POST","/api/chat",payload,headers={"Content-Type":"application/json","Connection":"close"})
         resp=conn.getresponse()
+        if resp.status==200:
+            frames=0;parts=0;used=0;done=False
+            while frames<65 and used<65536:
+                line=resp.readline(min(8193,65537-used))
+                if not line:break
+                used+=len(line);frames+=1
+                if len(line)>8192:return {"http":200,"category":"frame_cap","control_only":True}
+                o=json.loads(line)
+                piece=o.get("message",{}).get("content","")
+                if isinstance(piece,str) and piece:parts+=1
+                if o.get("done") is True:
+                    done=True;break
+            return {"http":200,"category":"exact_bounded_stream" if done and parts else "incomplete_stream",
+                "frames":frames,"answer_token_frames":parts,"done":done,"control_only":True}
         limit=resp.read(8193)
         if len(limit)>8192:return {"http":resp.status,"category":"bounded_body_exceeded"}
         o=json.loads(limit)
@@ -179,6 +193,22 @@ def main():
                         "save_failed":"The completed turn could not be saved.",
                         "waiting":"Generating…","loader_problem":"error while loading","permission":"permission denied"}
                     rec["actual_response"]["ui_categories"]=[k for k,v in labels.items() if any(v.casefold() in text.casefold() for text in own)]
+                    own_nodes=[n for n in ns if n.get("package")==q.PACKAGE]
+                    rec["actual_response"]["owned_ui_snapshot_flags"]={
+                        "prompt_remains_in_input":qa.composer(ns,PLAIN) is not None,
+                        "prompt_was_rendered_in_own_text_view":any(n.get("class")=="android.widget.TextView" and n.get("text")==PLAIN for n in own_nodes),
+                        "empty_composer":qa.composer(ns) is not None,
+                        "send_enabled":qa.only_control(ns,"Send") is not None,
+                        "stop_enabled":qa.only_control(ns,"Stop") is not None,
+                        "regenerate_exists":any(n.get("content-desc")=="Regenerate" for n in own_nodes),
+                        "copy_answer_exists":any(n.get("content-desc")=="Copy answer" for n in own_nodes),
+                        "home":qa.only_control(ns,qa.APP_HOME) is not None}
+                    if rec["actual_response"]["owned_ui_snapshot_flags"]["home"] and qa.own_text(ns,"Normal chat"):
+                        try:
+                            p=out/"owned-send-synthetic-ui.png"
+                            qa.bounded_screen(serial,p)
+                            if p.is_file():rec["actual_response"]["synthetic_screenshot"]=qa.evidence(p,out)
+                        except (OSError,ValueError,subprocess.SubprocessError):pass
                     rec["actual_response"]["native_before_control"]=qa.native_engine_receipt(serial)
                     rec["actual_response"]["backend_control"]=failure_only_actual_owned_control(serial,imported,verify_offline)
                     rec["actual_response"]["native_after_control"]=qa.native_engine_receipt(serial)

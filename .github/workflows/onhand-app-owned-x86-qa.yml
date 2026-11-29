@@ -241,6 +241,7 @@ jobs:
             ${{ runner.temp }}/onhand-qa/boot-status.log
             ${{ runner.temp }}/onhand-qa/owned-abi-closure.json
             ${{ runner.temp }}/onhand-qa/owned/owned-engine.json
+            ${{ runner.temp }}/onhand-qa/owned/owned-send-synthetic-ui.png
             ${{ runner.temp }}/onhand-qa/owned/smoke/smoke.json
           if-no-files-found: warn
           retention-days: 7
