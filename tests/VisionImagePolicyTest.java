@@ -94,6 +94,26 @@ public final class VisionImagePolicyTest {
         java.util.concurrent.atomic.AtomicInteger polls=new java.util.concurrent.atomic.AtomicInteger();
         fails(InterruptedIOException.class,()->VisionImagePolicy.read(new ByteArrayInputStream(image),()->polls.incrementAndGet()>=2));
         fails(IOException.class,()->VisionImagePolicy.read(new InputStream(){public int read(){return 0;}public int read(byte[] b,int o,int l){return 0;}},()->false));
+        fails(IOException.class,()->VisionImagePolicy.read(new InputStream(){
+            int calls;
+            public int read(){throw new AssertionError("Bulk only");}
+            public int read(byte[] b,int o,int l){
+                if(calls++==0){System.arraycopy(image,0,b,o,image.length);return image.length;}
+                return -2; // Invalid EOF must not authenticate an earlier valid image prefix.
+            }
+        },()->false));
+        fails(IOException.class,()->VisionImagePolicy.read(new InputStream(){
+            public int read(){throw new AssertionError("Bulk only");}
+            public int read(byte[] b,int o,int l){return l+1;}
+        },()->false));
+        ok(Arrays.equals(image,VisionImagePolicy.read(new InputStream(){
+            int offset;
+            public int read(){throw new AssertionError("Bulk only");}
+            public int read(byte[] b,int o,int l){
+                if(offset==image.length)return -1;
+                b[o]=image[offset++];return 1;
+            }
+        },()->false)));
         VisionImagePolicy.BoundedOutput output=new VisionImagePolicy.BoundedOutput(8);output.write(jpeg);ok(output.size()==8);
         fails(IOException.class,()->output.write(1));fails(IOException.class,()->output.write(new byte[]{1},0,1));
         fails(IndexOutOfBoundsException.class,()->output.write(new byte[3],2,2));ok(Arrays.equals(output.bytes(),jpeg));
