@@ -59,17 +59,30 @@ def edit_action(nodes, phrase):
     return pts[0] if len(pts)==1 else None
 
 
-def find_original_edit(serial, is_current_chat, phrase):
-    for _ in range(18):
+def find_original_edit(serial, is_current_chat, phrase, proof):
+    # The preceding cold history scan can leave the viewport at the oldest row.
+    proof.update({"latest_taps":0,"toward_latest":0,"toward_older":0,"samples":0})
+    for attempt in range(24):
         ns=qa.ui_nodes(serial)
         if not is_current_chat(ns):return None
+        proof["samples"]+=1
         point=edit_action(ns,phrase)
         if point:return point
+        if attempt==0:
+            latest=qa.only_control(ns,"Jump to latest reply")
+            if latest:
+                qa.tap(serial,latest);proof["latest_taps"]+=1
+                time.sleep(.35)
+                continue
         r=transcript_scroll_point(ns)
         if r is None:return None
         x1,y1,x2,y2=r;x=x1+(x2-x1)*9//10
-        q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+(y2-y1)*2//10),
-            str(x),str(y1+(y2-y1)*8//10),"330",timeout=8)
+        high=y1+(y2-y1)*2//10;low=y1+(y2-y1)*8//10
+        # Without an explicit latest jump, cover the path toward newer rows first.
+        newer=not proof["latest_taps"] and attempt<10
+        start,end=(low,high) if newer else (high,low)
+        proof["toward_latest" if newer else "toward_older"]+=1
+        q.adb("-s",serial,"shell","input","swipe",str(x),str(start),str(x),str(end),"330",timeout=8)
         time.sleep(.3)
     return None
 
@@ -266,7 +279,8 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     need(set(PROMPTS).issubset(found),"three known completed user rows not confirmed cold")
     receipt["three_turn_cold_proof"]="PASS"
     receipt["followup"]={"status":"INCOMPLETE"}
-    ep=find_original_edit(serial,empty_chat,PROMPTS[1])
+    nav={};receipt["followup"]["original_edit_navigation"]=nav
+    ep=find_original_edit(serial,empty_chat,PROMPTS[1],nav)
     need(ep is not None,"branch_original_second_edit_missing")
     qa.tap(serial,ep)
     branch_notice="A new local conversation will use the history before this question. The original conversation and later answers are kept."
