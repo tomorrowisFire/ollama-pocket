@@ -75,8 +75,9 @@ def capture_ui(serial, out):
         try:
             q.adb("-s",serial,"shell","wm","size",f"{width}x{height}")
             q.adb("-s",serial,"shell","wm","density",str(dpi))
-            launch=q.adb("-s",serial,"shell","am","start","-W","-a","android.intent.action.MAIN",
-                         "-c","android.intent.category.LAUNCHER","-p",q.PACKAGE,timeout=45)
+            launch=q.launch_explicit(serial)
+            if launch["status"] != "PASS":
+                raise ValueError("Profile launcher was not confirmed")
             image=q.adb("-s",serial,"exec-out","screencap","-p",binary=True)
             if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image)>20*1024*1024:
                 raise ValueError("Screenshot unavailable")
@@ -86,7 +87,7 @@ def capture_ui(serial, out):
             # The screenshot may be blank if Android enforces secure-window policy.
             # Never disable FLAG_SECURE or assign a visual PASS from process liveness.
             observations.append({"profile":name,"requested_pixels":[width,height],
-                                 "requested_density":dpi,"launch_reply":launch[:2000],
+                                 "requested_density":dpi,"activity_manager":launch,
                                  "process_present":bool(q.adb("-s",serial,"shell","pidof",q.PACKAGE)),
                                  "screenshot":evidence(path,out),"visual_assessment":"NOT_RUN"})
         except (OSError,ValueError,subprocess.SubprocessError) as exc:

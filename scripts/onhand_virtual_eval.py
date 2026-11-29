@@ -16,6 +16,8 @@ DOMAINS = dict(zip("ABCDEFGHIJ", (
     "voice", "local_inference", "ui_accessibility", "locales", "privacy_recovery")))
 RUBRIC = {"task": 30, "usability": 25, "reliability": 20, "performance": 15, "privacy": 10}
 PACKAGE = "io.github.tomorrowisfire.aiinpocket"
+LAUNCHER_CLASS = "com.ollamapocket.app.MainActivity"
+LAUNCH_COMPONENT = PACKAGE + "/" + LAUNCHER_CLASS
 
 def sha256(path):
     with path.open("rb") as stream:
@@ -154,6 +156,29 @@ def install_receipt(returncode, stdout, stderr):
             "banner": lines[0] if len(lines) > 1 and lines[0] in banners else None,
             "failure_code": reason.group(1) if reason else None}
 
+def launch_receipt(stdout, stderr, code):
+    flags = {
+        "component_missing": r"(?:error type 3|activity class .* does not exist)",
+        "intent_unresolved": r"(?:unable to resolve intent|no activity found)",
+        "permission_denied": r"(?:securityexception|permission denial|permission denied)",
+        "start_timeout": r"(?:status:\s*timeout|timed out)",
+        "start_exception": r"(?:exception occurred|error:)",
+    }
+    combined = stdout + "\n" + stderr
+    failure = next((key for key, pattern in flags.items()
+                    if re.search(pattern, combined, re.I)), None)
+    status_ok = bool(re.search(r"(?m)^Status:\s*ok\s*$", stdout))
+    return {"exit_code": code, "status": "PASS" if code == 0 and status_ok and not failure else "BLOCKED",
+            "diagnostic": failure or (None if code == 0 and status_ok else "unknown_launch_response")}
+
+def launch_explicit(serial):
+    # Confirmed from the same exact signed build's source manifest; still require
+    # successful Activity Manager reply, live app process and foreground.
+    r = subprocess.run(["adb","-s",serial,"shell","am","start","-W","-n",LAUNCH_COMPONENT],
+                       capture_output=True, text=True, errors="replace", timeout=45)
+    return launch_receipt(r.stdout, r.stderr, r.returncode)
+
+
 def smoke(args):
     report = {"status":"BLOCKED", "commit":args.commit, "apk_sha256":args.apk_sha256,
               "environment":"ANDROID_EMULATOR", "checks":{}, "reason":None,
@@ -244,10 +269,10 @@ def smoke(args):
             if any(shell("settings","get","global",key)!=value for key,value in (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
                 raise ValueError("offline settings changed after installation")
             stage = "activity_manager_launch"
-            launch=adb("-s",serial,"shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-p",PACKAGE,timeout=45)
-            report["checks"]["activity_manager_status_ok"] = bool(re.search(r"(?m)^Status:\s*ok\s*$",launch))
-            if not report["checks"]["activity_manager_status_ok"]:
-                raise ValueError("Android activity manager did not confirm launch")
+            launch = launch_explicit(serial)
+            report["checks"]["activity_manager"] = launch
+            if launch["status"] != "PASS":
+                raise ValueError("Android activity manager rejected pinned launcher")
             stage = "app_process"
             if not shell("pidof",PACKAGE):
                 raise ValueError("app launch not verified")
