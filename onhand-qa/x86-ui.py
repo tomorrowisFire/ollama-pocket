@@ -6,6 +6,8 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 import onhand_qa_session as qa
 import onhand_virtual_eval as q
+from stale_preview_probe import verify_stale_preview
+from ocr_preview_probe import verify_ocr
 
 MODEL = "onhand-synthetic-stories:latest"
 PROMPT = "Once upon a time."
@@ -142,6 +144,15 @@ def begin(serial, out, target, apk_dir):
             receipt["models_refresh"]["chat_tag"]=home is not None
         if home is None:raise ValueError("same-source synthetic model not shown in actual app")
         receipt["steps"].append("app discovers and selects the sole local synthetic model")
+        stage="android_scoped_ocr"
+        receipt["ocr"],after_ocr=verify_ocr(serial,home,Path(__file__).with_name("fixtures"),qa,verify)
+        if after_ocr is None:
+            verify(serial)
+            q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
+            if q.launch_explicit(serial)["status"]!="PASS":raise ValueError("could not safely re-open after isolated OCR test")
+            after_ocr,_=qa.wait_ui(serial,home_ready,tries=12)
+        if after_ocr is None:raise ValueError("expected selected chat model not restored after isolated OCR test")
+        home=after_ocr
         stage="actual_ui_send"
         qa.tap(serial,qa.composer(home))
         q.adb("-s",serial,"shell","input","text","Once%supon%sa%stime.")
@@ -162,18 +173,34 @@ def begin(serial, out, target, apk_dir):
             if observed:break
             if receipt.get("bounded_screen_observation",{}).get("draft_restored_to_composer"):break
             time.sleep(1)
+        receipt["local_chat"]={"status":"PARTIAL"}
         if not observed:
             receipt["same_guest_http_chat_control"]=bounded_chat_control(serial)
-            raise ValueError("actual own-package persisted-response control and new text not seen")
-        receipt["response"]=observed
-        receipt["steps"].append("actual Send resulted in new visible reply with completed-turn Regenerate, Copy and Read actions")
+            receipt["local_chat"]["reason"]="actual_completed_reply_not_observed"
+        else:
+            receipt["response"]=observed
+            receipt["steps"].append("actual Send resulted in new visible reply with completed-turn Regenerate, Copy and Read actions")
         stage="cold_app_restore"
         q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
         if q.launch_explicit(serial)["status"]!="PASS":raise ValueError("cold relaunch failed")
-        again,_=qa.wait_ui(serial,lambda ns:completed_visible_answer(ns)==observed and qa.own_text(ns,MODEL),tries=10)
-        if again is None:raise ValueError("same completed answer not retained after cold app start")
-        receipt["steps"].append("same completed reply fingerprint and controls visible after actual force-stop and cold launch")
-        receipt["status"]="PASS"
+        again,_=qa.wait_ui(serial,lambda ns:model_header(ns) and (qa.composer(ns) is not None or qa.composer(ns,PROMPT) is not None),tries=12)
+        if again is None:raise ValueError("cold app did not restore the verified model route")
+        if observed and completed_visible_answer(again)==observed:
+            receipt["steps"].append("same completed reply fingerprint and controls visible after actual force-stop and cold launch")
+            receipt["local_chat"]={"status":"PASS"}
+        elif observed:
+            receipt["local_chat"]["reason"]="completed_reply_not_verified_after_restart"
+        stage="stale_attachment_after_synthetic_model_removal"
+        if qa.composer(again,PROMPT) is not None:
+            qa.tap(serial,qa.composer(again,PROMPT))
+            q.adb("-s",serial,"shell","input","keyevent","KEYCODE_MOVE_END",*(["KEYCODE_DEL"]*len(PROMPT)))
+            again,_=qa.wait_ui(serial,home_ready,tries=8)
+        if again is None or not home_ready(again):raise ValueError("unexpected compose after cold model view")
+        receipt["stale_attachment"]=verify_stale_preview(serial,out,again,qa,verify)
+        if all(receipt.get(k,{}).get("status")=="PASS" for k in ("local_chat","ocr","stale_attachment")):
+            receipt["status"]="PASS"
+        else:
+            receipt.update(status="PARTIAL",failure_stage="one_or_more_independent_checks_incomplete")
     except (AssertionError,OSError,ValueError,ET.ParseError,KeyError,TypeError,subprocess.SubprocessError) as exc:
         receipt.update(status="PARTIAL" if receipt["steps"] else "BLOCKED",failure_stage=stage,reason=type(exc).__name__)
     (out/"app-ui-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")

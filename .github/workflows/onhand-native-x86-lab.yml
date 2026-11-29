@@ -33,8 +33,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$(python -c 'import json;print(json.load(open("qa/docs/onhand-virtual-target.json"))["commit"])')" in
-            0273c98755147dcd0cb983cc0970ec1ad8219901) ;;
-            *) echo "Wrong exact r042 target"; exit 1;;
+            b47dbc4c21d74e843e8e35d48963e45212cd1d6d) ;;
+            *) echo "Wrong exact r043 target"; exit 1;;
           esac
           python qa/scripts/onhand_qa_session.py acquire --target qa/docs/onhand-virtual-target.json --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/onhand-ui-apk"
       - name: Build an Android native x86_64 runtime from the exact source
@@ -156,6 +156,14 @@ jobs:
           echo "Android boot completed" | tee -a "$RUNNER_TEMP/onhand-qa/boot-status.log"
           adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
           adb -s emulator-5554 shell wm dismiss-keyguard
+          # Android boot-complete can precede registration of the telephony service.
+          ready=0
+          for attempt in $(seq 1 36); do
+            if timeout 5 adb -s emulator-5554 shell service check phone | grep -Fq 'Service phone: found'; then ready=1; break; fi
+            sleep 2
+          done
+          printf 'Android phone service ready=%s\n' "$ready" >> "$RUNNER_TEMP/onhand-qa/boot-status.log"
+          test "$ready" = 1
           adb -s emulator-5554 shell cmd connectivity airplane-mode enable
           adb -s emulator-5554 shell svc wifi disable
           adb -s emulator-5554 shell svc data disable

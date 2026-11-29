@@ -1,0 +1,79 @@
+"""QA scenario for a fresh verified Android emulator only.
+Requires the isolated same-source x86 runner with exactly one synthetic model,
+verified signed candidate APK, and actual home screen showing the selected tag.
+"""
+import http.client
+import json
+import re
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+import onhand_virtual_eval as q
+
+MODEL = "onhand-synthetic-stories:latest"
+
+def require(flag, reason):
+    if not flag: raise ValueError(reason)
+
+def delete_fixture_only(serial, qa, verify):
+    verify(serial)
+    inventory,state=qa.local_inventory(serial)
+    require(inventory=={MODEL},"unexpected inventory before synthetic fixture removal")
+    forward=q.adb("-s",serial,"forward","tcp:0","tcp:11434")
+    require(re.fullmatch(r"[0-9]{4,5}",forward) and 1024<=int(forward)<65536,"invalid emulator forward")
+    conn=http.client.HTTPConnection("127.0.0.1",int(forward),timeout=5)
+    try:
+        payload=json.dumps({"model":MODEL},separators=(",",":"))
+        conn.request("DELETE","/api/delete",body=payload,headers={"Content-Type":"application/json","Connection":"close"})
+        response=conn.getresponse()
+        require(response.status==200 and len(response.read(1025))<=1024,"fixture removal was not confirmed")
+    finally:
+        conn.close()
+        q.adb("-s",serial,"forward","--remove","tcp:"+forward)
+    inventory,state=qa.local_inventory(serial)
+    require(inventory==set(),"same disposable engine must expose a valid now-empty inventory")
+
+def verify_stale_preview(serial,out,home,qa,verify):
+    verify(serial)
+    require(serial=="emulator-5554","wrong emulator identity")
+    out=Path(out)
+    receipt={"status":"PARTIAL","scope":"Only stale-tag preview with a synthetic engine fixture; no live model or user data","steps":[]}
+    def seen(p):return qa.wait_ui(serial,p,tries=9)[0]
+    def choose(nodes,text):
+        point=qa.only_control(nodes,text)
+        require(point is not None,"actual control not found: "+text)
+        qa.tap(serial,point)
+    stage="witness_real_selected_model"
+    try:
+        require(qa.composer(home) and qa.own_text(home,MODEL),"expected real selected model header and old draft scope")
+        receipt["steps"].append("actual app had selected sole synthetic model before fixture removal")
+        stage="remove_only_synthetic_fixture_and_refresh"
+        # Mutates only the unique fixture intentionally created in this one disposable guest.
+        delete_fixture_only(serial,qa,verify)
+        choose(home,"Open chat history and menu")
+        drawer=seen(lambda ns:qa.only_control(ns,"Models") is not None)
+        require(drawer is not None,"actual Models navigation missing")
+        choose(drawer,"Models")
+        screen=seen(lambda ns:qa.only_control(ns,"Refresh") is not None)
+        require(screen is not None,"actual Models refresh missing")
+        choose(screen,"Refresh")
+        empty=seen(lambda ns:qa.own_text(ns,"Installed models · 0") and qa.only_control(ns,qa.APP_HOME))
+        require(empty is not None,"verified empty installed inventory not displayed in app")
+        choose(empty,qa.APP_HOME)
+        returned=seen(lambda ns:qa.composer(ns) is not None and any(n.get("package")==q.PACKAGE and
+            n.get("content-desc","").startswith("Models · ") for n in ns))
+        require(returned is not None,"model-loss display not observed after valid empty snapshot")
+        receipt["steps"].append("fresh empty model list displayed after real Refresh, no app restart or scope reset")
+        stage="stale_no_model_read_only_actual_preview"
+        qa.tap(serial,qa.composer(returned))
+        q.adb("-s",serial,"shell","input","text",qa.DRAFT_QA)
+        typed=seen(lambda ns:qa.composer(ns,qa.DRAFT_QA) is not None and qa.only_control(ns,"Attach file") is not None)
+        require(typed is not None,"actual stale-tag compose not observable")
+        check,back=qa.model_free_preview_seed(serial,out,typed,qa.PREVIEW_FIXTURES[0])
+        receipt["attachment"]=check
+        require(check["status"]=="PASS" and back is not None  ,"stale-tag read-only preview was not proven")
+        receipt["steps"].append("actual TXT only read-only, no insert/copy/workspace action; unsent draft unchanged")
+        receipt["status"]="PASS"
+    except (ValueError, AssertionError, OSError, http.client.HTTPException, subprocess.SubprocessError, ET.ParseError) as exc:
+        receipt.update(failure_stage=stage,reason=type(exc).__name__)
+    return receipt
