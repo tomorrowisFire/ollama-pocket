@@ -247,6 +247,13 @@ R043_BLOBS = {
     "scripts/test_sidebar_contract.py": "b5309ef8d037ceebb6c07400f191456f6f2ce44a",
 }
 R043_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
+R044_REVISION = "F12-r044-retain-transient-model-free-draft"
+R044_BASELINE = "b47dbc4c21d74e843e8e35d48963e45212cd1d6d"
+R044_BLOBS = {
+    "app/src/main/java/com/ollamapocket/app/MainActivity.java": "3ec1fdeabd392bfb7fda7d63109d5721ad875b5c",
+    "scripts/test_sidebar_contract.py": "b238fe25d726e465c119d88523312b71825ecd9d",
+}
+R044_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -339,6 +346,17 @@ def audit_r043(prior, after):
     return failures
 
 
+def audit_r044(prior, after):
+    failures = audit(prior, after, frozenset(R044_BLOBS) | R044_CONTROL_FILES, frozenset())
+    for path, digest in R044_BLOBS.items():
+        if prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", digest):
+            failures.append("r044 transient draft scope blob mismatch: " + path)
+    for path in R044_CONTROL_FILES:
+        if prior.get(path) == after.get(path) or after.get(path, ())[:2] != ("100644", "blob"):
+            failures.append("r044 control missing, unchanged or wrong mode: " + path)
+    return failures
+
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -406,9 +424,10 @@ def main():
             prior42=read_tree(R042_BASELINE)
             failures.extend(audit_r041(prior41,prior42))
             failures.extend(audit_r042(prior42,after))
-        elif checkpoint.get("revision") == R043_REVISION:
-            if checkpoint.get("priorCandidate") != R043_BASELINE:
-                print("Source scope: BLOCKED (r043 predecessor identity)")
+        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION):
+            r044=checkpoint.get("revision")==R044_REVISION
+            if checkpoint.get("priorCandidate") != (R044_BASELINE if r044 else R043_BASELINE):
+                print("Source scope: BLOCKED (r043/r044 predecessor identity)")
                 return 1
             for ancestor, successor in zip((F12_BASELINE,R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE),
                                            (R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE,head)):
@@ -423,7 +442,14 @@ def main():
             failures.extend(audit_r041(prior41,prior42))
             prior43=read_tree(R043_BASELINE)
             failures.extend(audit_r042(prior42,prior43))
-            failures.extend(audit_r043(prior43,after))
+            if r044:
+                git("merge-base", "--is-ancestor", R043_BASELINE, R044_BASELINE)
+                git("merge-base", "--is-ancestor", R044_BASELINE, head)
+                prior44=read_tree(R044_BASELINE)
+                failures.extend(audit_r043(prior43,prior44))
+                failures.extend(audit_r044(prior44,after))
+            else:
+                failures.extend(audit_r043(prior43,after))
         else:
             failures.extend(audit(before,after,F12_MODIFIABLE,F12_ADDITIONS))
     else:

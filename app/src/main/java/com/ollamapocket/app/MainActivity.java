@@ -495,6 +495,7 @@ public final class MainActivity extends Activity {
         currentModel = getPreferences(MODE_PRIVATE).getString("model", "");
         createUi();
         loadHistory();
+        restoreTransientModelFreeDraft();
         renderHistory();
         showTab(state==null?0:state.getInt("activeTab",0));
         if(state!=null){
@@ -515,6 +516,34 @@ public final class MainActivity extends Activity {
         } else {
             ads.prepareConsent();
         }
+    }
+
+    // Android retains this value only across a configuration recreation in this process.
+    // No model-free draft is put into Bundle, SharedPreferences, or a completed conversation.
+    private static final class TransientModelFreeDraft {
+        final String scope,text;
+        final int caret;
+        TransientModelFreeDraft(String scope,String text,int caret){
+            this.scope=scope;this.text=text;this.caret=caret;
+        }
+    }
+    private boolean canCarryTransientModelFreeDraft(){
+        return !guestOnly&&!cloudMode&&!deepMode&&!chatBusy&&currentModel.isEmpty()&&chatInput!=null&&
+            historyReadable&&ownsLoadedScope();
+    }
+    @Override public Object onRetainNonConfigurationInstance(){
+        if(!canCarryTransientModelFreeDraft())return null;
+        String text=chatInput.getText().toString();
+        if(text.isEmpty()||text.length()>LocalChatTurns.MAX_PROMPT)return null;
+        return new TransientModelFreeDraft(loadedHistoryScope,text,chatInput.getSelectionEnd());
+    }
+    private void restoreTransientModelFreeDraft(){
+        Object saved=getLastNonConfigurationInstance();
+        if(!(saved instanceof TransientModelFreeDraft draft)||!canCarryTransientModelFreeDraft()||
+            !draft.scope.equals(loadedHistoryScope)||chatInput.length()!=0||
+            draft.text.isEmpty()||draft.text.length()>LocalChatTurns.MAX_PROMPT)return;
+        chatInput.setText(draft.text);
+        chatInput.setSelection(draft.caret<0?chatInput.length():Math.min(draft.caret,chatInput.length()));
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {

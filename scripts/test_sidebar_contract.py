@@ -173,3 +173,15 @@ model_bound_insert=view_actions.split("dialog.getButton(AlertDialog.BUTTON_POSIT
 assert model_bound_insert.index("if(!canUseReviewedAttachment(scope)){")<model_bound_insert.index("chatInput.setText(combined)")
 assert "if(deepMode||normalAttachmentPresent())" in model_bound_insert
 print("PASS: local attachment read-only fallback includes stale tags and preserves revalidated model actions")
+
+# Model-free unsent input is process-memory-only across configuration recreation.
+create=src.split("public void onCreate(Bundle state)",1)[1].split("private static final class TransientModelFreeDraft",1)[0]
+assert create.index("loadHistory();")<create.index("restoreTransientModelFreeDraft();")<create.index("renderHistory();")
+draft_bridge=src.split("private static final class TransientModelFreeDraft",1)[1].split("protected void onSaveInstanceState",1)[0]
+assert all(x in draft_bridge for x in ("onRetainNonConfigurationInstance()", "getLastNonConfigurationInstance()",
+    "!guestOnly&&!cloudMode&&!deepMode&&!chatBusy&&currentModel.isEmpty()", "historyReadable&&ownsLoadedScope()",
+    "!draft.scope.equals(loadedHistoryScope)||chatInput.length()!=0", "LocalChatTurns.MAX_PROMPT"))
+assert all(x not in draft_bridge for x in ("putString(", "getPreferences(", "startServer(", "sendChat(", "persistLocalDraft("))
+save_draft=src.split("private void saveLocalDraft()",1)[1].split("private void newChat()",1)[0]
+assert "currentModel.isEmpty()" in save_draft, "Model-free text must not expand persistent draft ownership"
+print("PASS: a scoped no-model draft can survive same-process rotation without persistence or chat replay")
