@@ -41,6 +41,13 @@ public final class ArtifactFileExportTest {
         ok(ArtifactFileExport.Format.REPORT_JSON.byteLimit()==1024*1024&&ArtifactFileExport.Format.CODE.byteLimit()==640000);
         String safe="Name\tValue\tEmpty\n'=SUM(A1:A9)\t\"a,b\"\t\n한글😀\t-12.5\t001";
         ok(ArtifactFileExport.csvFromSafeTsv(safe).equals("\"Name\",\"Value\",\"Empty\"\r\n\"'=SUM(A1:A9)\",\"\"\"a,b\"\"\",\"\"\r\n\"한글😀\",\"-12.5\",\"001\"\r\n"));
+        // A future caller passing raw TSV must not bypass the existing spreadsheet policy.
+        for(String raw:new String[]{"=1+2","+SUM(A1:A2)","-1+2","@SUM(A1:A2)","  =1",
+                "\u3000=1","\u200d=1","＝1","＋1","－1","＠x","−1","\u202eabc",
+                "a\u0085b","a\u2028b","a\u2029b","a\uD800b","a\uDC00b"})
+            rejects(()->ArtifactFileExport.csvFromSafeTsv("head\t"+raw));
+        for(String admitted:new String[]{"-12.5","+12","0","'=1+2","'  =1","'＠x","한국어 😀","a\u200db"})
+            ok(ArtifactFileExport.csvFromSafeTsv("head\t"+admitted).equals("\"head\",\""+admitted+"\"\r\n"));
         rejects(()->ArtifactFileExport.csvFromSafeTsv("a\tb\nc"));
         rejects(()->ArtifactFileExport.csvFromSafeTsv("a\tb\r"));
         rejects(()->ArtifactFileExport.csvFromSafeTsv("a\t\0"));

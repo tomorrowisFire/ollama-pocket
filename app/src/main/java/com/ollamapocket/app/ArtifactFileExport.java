@@ -46,7 +46,28 @@ final class ArtifactFileExport {
         // Do not expose the snapshot's backing bytes to a provider implementation.
         output.write(bytes.clone());output.flush();
     }
-    /** Convert the existing formula-neutralized TSV representation, not raw/untrusted table cells. */
+    private static final java.util.regex.Pattern SIGNED_DECIMAL=java.util.regex.Pattern.compile("[+-]?[0-9]+(?:\\.[0-9]+)?");
+    /** Validate derived cells again at the export boundary. CSV quoting alone is not
+     * formula neutralization. Preserve reviewed content rather than silently rewriting it. */
+    private static void requireSafeCell(String field){
+        int first=-1;
+        for(int i=0;i<field.length();){
+            int cp=field.codePointAt(i);i+=Character.charCount(cp);
+            int type=Character.getType(cp);
+            if(Character.isISOControl(cp)||cp==0x2028||cp==0x2029||
+                    cp>=0xD800&&cp<=0xDFFF||
+                    type==Character.FORMAT&&cp!=0x200C&&cp!=0x200D)
+                throw new IllegalArgumentException("Unsafe CSV control");
+            if(first<0&&!Character.isWhitespace(cp)&&!Character.isSpaceChar(cp)&&type!=Character.FORMAT)
+                first=cp;
+        }
+        boolean formula=first=='='||first=='+'||first=='-'||first=='@'||
+                first==0xFF1D||first==0xFF0B||first==0xFF0D||first==0xFF20||first==0x2212;
+        if(formula&&!SIGNED_DECIMAL.matcher(field).matches())
+            throw new IllegalArgumentException("Unneutralized CSV formula");
+    }
+    /** Convert formula-neutralized TSV, retaining existing cell values and escaping CSV quotes.
+     * Destination spreadsheet interpretation remains application dependent. */
     static String csvFromSafeTsv(String tsv){
         if(tsv==null||tsv.length()>160000||tsv.indexOf('\r')>=0||tsv.indexOf('\0')>=0)
             throw new IllegalArgumentException("TSV bounds");
@@ -58,6 +79,7 @@ final class ArtifactFileExport {
                 throw new IllegalArgumentException("Table shape");
             cells+=columns;
             for(int i=0;i<fields.length;i++){
+                requireSafeCell(fields[i]);
                 if(i>0)out.append(',');
                 out.append('"').append(fields[i].replace("\"","\"\"")).append('"');
             }
