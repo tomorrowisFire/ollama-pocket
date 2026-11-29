@@ -2,7 +2,7 @@ name: OnHand app-owned x86 CPU QA only
 on:
   push:
     branches: [qa/onhand-virtual-evaluation-v1]
-    paths: ['.github/workflows/onhand-app-owned-x86-qa.yml', 'onhand-qa/owned_x86_session.py', 'onhand-qa/isolate_x86_probe.py']
+    paths: ['.github/workflows/onhand-app-owned-x86-qa.yml', 'onhand-qa/owned_x86_session.py', 'onhand-qa/isolate_x86_probe.py', 'onhand-qa/live-stop/**']
 permissions:
   contents: read
   actions: read
@@ -113,7 +113,7 @@ jobs:
             "$sdkmanager" --version
             # Use the same SDK root resolution as the existing successful Android builds.
             yes | "$sdkmanager" --licenses >/dev/null || true
-            "$sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'build-tools;35.0.0'
+            "$sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'build-tools;35.0.0' 'platforms;android-35'
             # SDK and emulator must share the same explicit, runner-private AVD directory.
             user_home="$RUNNER_TEMP/onhand-android-user"
             avd_home="$user_home/avd"
@@ -229,6 +229,8 @@ jobs:
           staged="$RUNNER_TEMP/onhand-owned-x86"
           report="$RUNNER_TEMP/onhand-qa/owned-abi-closure.json"
           # No standalone daemon is launched in this job. The offline app must create its own engine.
+          bash qa/onhand-qa/live-stop/build.sh "$RUNNER_TEMP/onhand-live-stop" "$staged/qa.p12" >"$RUNNER_TEMP/onhand-qa/observer-apk-sha256.txt"
+          export ONHAND_LIVE_STOP_HELPER="$RUNNER_TEMP/onhand-live-stop/LocalStop-QA.apk"
           PYTHONPATH="$GITHUB_WORKSPACE/qa/scripts" python qa/onhand-qa/owned_x86_session.py "$report" "$staged/OnHand-owned-CPU-QA.apk" "$RUNNER_TEMP/onhand-qa/owned"
       - name: Preserve receipt but not command output or emulator images
         if: always()
@@ -238,6 +240,7 @@ jobs:
           path: |
             ${{ runner.temp }}/onhand-qa/upstream-commit.txt
             ${{ runner.temp }}/onhand-qa/native-abi-hashes.txt
+            ${{ runner.temp }}/onhand-qa/observer-apk-sha256.txt
             ${{ runner.temp }}/onhand-qa/boot-status.log
             ${{ runner.temp }}/onhand-qa/owned-abi-closure.json
             ${{ runner.temp }}/onhand-qa/owned/owned-engine.json

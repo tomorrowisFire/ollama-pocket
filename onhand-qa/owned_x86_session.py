@@ -1,5 +1,5 @@
 """Actual in-app engine lifetime witness for exact emulator-only CPU ABI derivative."""
-import argparse,http.client,json,re,time,subprocess,hashlib,xml.etree.ElementTree as ET
+import argparse,http.client,json,os,re,time,subprocess,hashlib,xml.etree.ElementTree as ET
 from pathlib import Path
 import onhand_virtual_eval as q
 import onhand_qa_session as qa
@@ -207,6 +207,21 @@ def actual_generating_stop(nodes):
         for n in nodes):return None
     return qa.only_control(nodes,"Stop")
 
+def stop_receipt(stdout):
+    if not isinstance(stdout,str) or len(stdout)>5000:
+        return {"instrument_outcome":"unbounded_output"}
+    allow={"qa_outcome","exact_draft_before","stop_observed","stop_action_accepted","exact_draft_returned"}
+    rows={}
+    for line in stdout.splitlines():
+        m=re.fullmatch(r"INSTRUMENTATION_RESULT: ([a-z_]+)=([A-Za-z_]{1,66})",line)
+        if not m or m[1] not in allow:continue
+        if m[1] in rows:return {"instrument_outcome":"duplicate_status"}
+        rows[m[1]]=m[2]
+    result={k:rows.get(k)=="true" for k in sorted(allow-{"qa_outcome"})}
+    result["instrument_outcome"]=rows.get("qa_outcome","no_helper_receipt")
+    result["instrument_success_seen"]=sum(line=="INSTRUMENTATION_CODE: -1" for line in stdout.splitlines())==1
+    return result
+
 def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     def seen(f, reason, tries=9):
         nodes,_=qa.wait_ui(serial,f,tries=tries)
@@ -246,25 +261,12 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     q.adb("-s",serial,"shell","input","text",prompt.replace(" ","%s"),timeout=12)
     ns=seen(lambda z:correct_chat(z) and qa.composer(z,prompt) and qa.only_control(z,"Send"),"stop_first_exact_draft_and_send")
     receipt["followup"]["exact_idle_composer_and_send_observed"]=True
-    qa.tap(serial,qa.only_control(ns,"Send"))
-    flags={"stop_label":False,"draft_still_visible":False,"user_bubble":False,
-           "completed_reply_before_stop":False,"any_own_edit_disabled":False}
-    pending=None
-    for i in range(9):
-        ns=qa.ui_nodes(serial)
-        own=[n for n in ns if n.get("package")==q.PACKAGE]
-        stop=actual_generating_stop(own)
-        flags["stop_label"]|=any("Stop" in (n.get("text"),n.get("content-desc")) for n in own)
-        flags["draft_still_visible"]|=bool(qa.composer(own,prompt))
-        flags["user_bubble"]|=prompt in user_messages(own)
-        flags["completed_reply_before_stop"]|=bool(completed_visible_answer(own))
-        flags["any_own_edit_disabled"]|=any(n.get("class")=="android.widget.EditText" and n.get("enabled")=="false" for n in own)
-        if stop is not None:pending=stop;break
-        if flags["completed_reply_before_stop"]:break
-    receipt["followup"]["bounded_after_first_send"]=flags
-    need(pending is not None,"stop_first_active_not_observed")
-    qa.tap(serial,pending)
-    receipt["followup"]["active_stop_tapped"]=True
+    verify_offline()
+    result=stop_receipt(q.adb("-s",serial,"shell","am","instrument","-w","dot.qa.onhandstop/.LiveStop",timeout=32))
+    receipt["followup"]["live_ui_observer"]=result
+    need(result.get("instrument_outcome")=="returned_draft_same_process" and all(result.get(k) is True for k in
+        ("exact_draft_before","stop_observed","stop_action_accepted","exact_draft_returned","instrument_success_seen")),
+        "stop_first_live_observer_not_confirmed")
     def restored(nodes):
         return correct_chat(nodes) and qa.composer(nodes,prompt) and qa.only_control(nodes,"Stop") is None
     ns=seen(restored,"stop_first_restored_exact_draft",tries=12)
@@ -329,6 +331,13 @@ def main():
         need(tags is not None and len(tags)==1 and qa.model_diag(serial).get("app_ollama_service_present") is True,"actual sole app-owned imported model absent")
         imported=next(iter(tags))
         need(re.fullmatch(r"imported-\d{10,15}(?::latest)?",imported),"non-fixture tag not allowed")
+        stage="install_ephemeral_ui_observer"
+        helper=Path(os.environ.get("ONHAND_LIVE_STOP_HELPER","/nonexistent"))
+        need(helper.name=="LocalStop-QA.apk" and helper.is_file() and 0<helper.stat().st_size<65536,"helper absent or not bounded")
+        need(shell("getprop","ro.kernel.qemu")=="1" and shell("getprop","ro.product.cpu.abi")=="x86_64","not exact emulator host")
+        need([shell("settings","get","global", k) for k in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"],"offline before helper installation")
+        rec["instrumentation_helper_sha256"]=q.sha256(helper)
+        need("Success" in q.adb("-s",serial,"install",str(helper),timeout=25),"test observer installation failed")
         stage="actual_app_owned_cpu_inference_and_cold_restore"
         rec["actual_response"]={"status":"INCOMPLETE"}
         def verify_offline():
