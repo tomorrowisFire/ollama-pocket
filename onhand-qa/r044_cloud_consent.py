@@ -25,6 +25,20 @@ def field(nodes,want):
             r=qa.rect_of(n)
             if r and r[2]>r[0] and r[3]>r[1]:selected.append(((r[0]+r[2])//2,(r[1]+r[3])//2))
     return selected[0] if len(selected)==1 else None
+def cloud_input(ns,value=None):
+    found=[]
+    for n in own(ns):
+        if n.get("class")!="android.widget.EditText" or n.get("enabled")!="true":continue
+        # Cloud prompt explicitly sets content description, unlike its local sibling.
+        if n.get("content-desc") not in ("Message…","Message..."):continue
+        actual=n.get("text","")
+        if (value is None and actual not in ("","Message…","Message...")) or (value is not None and actual!=value):continue
+        r=qa.rect_of(n)
+        if r and r[2]>r[0] and r[3]>r[1]:found.append(((r[0]+r[2])//2,(r[1]+r[3])//2))
+    return found[0] if len(found)==1 else None
+def cloud_scene(ns):
+    return (qa.only_control(ns,TITLE) is not None and not qa.own_text(ns,REVIEW)
+          and (qa.own_text(ns,"Choose provider and model") or any(t=="OpenAI · "+MODEL for t in names(ns))))
 def clear_remember(nodes):
     s=[n for n in own(nodes) if n.get("class")=="android.widget.CheckBox" and n.get("text")==REMEMBER]
     return True if len(s)==1 and s[0].get("checked")=="false" else None
@@ -37,6 +51,7 @@ def review_flags(nodes):
 def read_scene():
     receipt={"status":"BLOCKED","steps":[],"scope":"Exact signed r044; only offline proposed request review and secret-free test form. No external request, key vault, or score."}
     phase="reference_offline_guest"
+    changed_display=False
     def shell(*a):return q.adb("-s",S,"shell",*a,timeout=10)
     def need(c,r):
         if not c:raise ValueError(r)
@@ -50,7 +65,7 @@ def read_scene():
         d=shell("dumpsys","input_method")
         if "mInputShown=true" in d or "mIsInputViewShown=true" in d:shell("input","keyevent","KEYCODE_BACK")
     def home(z):return qa.own_text(z,"Normal chat") and qa.only_control(z,qa.APP_HOME) is not None
-    def cloud(z):return qa.only_control(z,"Local chat") is not None and qa.only_control(z,TITLE) is not None and not qa.own_text(z,REVIEW)
+    def cloud(z):return cloud_scene(z)
     def enter(pt,value):
         qa.tap(S,pt);shell("input","text",value)
     def seek(title,finder,up_first=False):
@@ -74,6 +89,11 @@ def read_scene():
         return None
     try:
         offline()
+        need(all("Override" not in shell("wm",p) for p in ("size","density")),"already_overridden")
+        changed_display=True
+        shell("wm","size","720x1080");shell("wm","density","160")
+        need("Override size: 720x1080" in shell("wm","size") and "Override density: 160" in shell("wm","density"),"known_cloud_guest_viewport_unavailable")
+        receipt["fixture_viewport"]="720x1080@160"
         phase="normal_chat_fixture_draft"
         ns=see(lambda z:qa.own_text(z,"Test advertisement") or home(z),"initial_view")
         qa.close_known_startup_dialog(S,ns)
@@ -85,7 +105,7 @@ def read_scene():
         ck="Cloud AI · external API"
         ns=see(lambda z:home(z) and qa.composer(z,LOCAL) and qa.only_control(z,ck),"no_known_cloud_entry")
         qa.tap(S,qa.only_control(ns,ck))
-        ns=see(lambda z:cloud(z) and qa.composer(z) and LOCAL not in "\n".join(names(z)),"cloud_blank_not_clear")
+        ns=see(lambda z:cloud(z) and cloud_input(z) and LOCAL not in "\n".join(names(z)),"cloud_blank_not_clear")
         receipt["steps"].append("Cloud panel starts blank and does not show the unsent synthetic local draft")
         phase="api_manager_local_fixture_profile_only"
         qa.tap(S,qa.only_control(ns,TITLE))
@@ -102,11 +122,11 @@ def read_scene():
         need(seek(TITLE,clear_remember) is True,"remember_key_default_not_confirmed_off")
         ns=see(lambda n:qa.own_text(n,TITLE) and (qa.only_control(n,"OK") or qa.only_control(n,"Ok")),"profile_confirm_absent")
         qa.tap(S,qa.only_control(ns,"OK") or qa.only_control(ns,"Ok"))
-        ns=see(lambda z:cloud(z) and qa.composer(z) and any(MODEL in v for v in names(z)),"fixture_profile_not_applied")
+        ns=see(lambda z:cloud(z) and cloud_input(z) and any(MODEL in v for v in names(z)),"fixture_profile_not_applied")
         receipt["steps"].append("Test-only model and fake value accepted in local form with encrypted remember box OFF; no catalog request")
         phase="first_cloud_send_only_opens_exact_review"
-        enter(qa.composer(ns),CLOUD)
-        ns=see(lambda z:cloud(z) and qa.composer(z,CLOUD) and qa.only_control(z,"Send"),"exact_cloud_draft_or_primary_control_absent")
+        enter(cloud_input(ns),CLOUD)
+        ns=see(lambda z:cloud(z) and cloud_input(z,CLOUD) and qa.only_control(z,"Send"),"exact_cloud_draft_or_primary_control_absent")
         qa.tap(S,qa.only_control(ns,"Send"))
         modal=see(lambda z:review_flags(z)["exact_title"] and review_flags(z)["recognized_cancel"],"exact_transfer_review_not_visible")
         flags=review_flags(modal)
@@ -123,9 +143,13 @@ def read_scene():
         modal=see(lambda z:review_flags(z)["exact_title"] and review_flags(z)["recognized_cancel"],"exact_modal_cancel_not_visible")
         offline()
         qa.tap(S,qa.only_control(modal,"Cancel") or qa.only_control(modal,"CANCEL"))
-        ns=see(lambda z:cloud(z) and qa.composer(z,CLOUD),"cancel_cloud_draft_not_restored")
+        ns=see(lambda z:cloud(z) and cloud_input(z,CLOUD),"cancel_cloud_draft_not_restored")
         receipt["steps"].append("Canceled the real review without pressing its Send; cloud draft remained unchanged")
-        qa.tap(S,qa.only_control(ns,"Local chat"))
+        if qa.only_control(ns,"Local chat"):
+            qa.tap(S,qa.only_control(ns,"Local chat"))
+        else:
+            # Same exact CloudChatPanel known; app Back is a documented return with no provider dispatch.
+            shell("input","keyevent","KEYCODE_BACK")
         see(lambda z:home(z) and qa.composer(z,LOCAL) and CLOUD not in "\n".join(names(z)),"local_draft_not_preserved")
         offline()
         receipt["steps"].append("Returned to exact unchanged synthetic original local draft")
@@ -139,12 +163,26 @@ def read_scene():
             receipt["recovery"]=review_flags(nn)
             receipt["recovery"]["local_had_expected_draft"]=bool(home(nn) and qa.composer(nn,LOCAL))
             receipt["recovery"]["cloud_known_panel"]=bool(cloud(nn))
+            receipt["recovery"]["cloud_initial_instruction_present"]=qa.own_text(nn,"Choose provider and model")
+            receipt["recovery"]["local_return_action_visible"]=qa.only_control(nn,"Local chat") is not None
+            receipt["recovery"]["api_manager_action_visible"]=qa.only_control(nn,TITLE) is not None
+            receipt["recovery"]["explicit_blank_cloud_composer"]=cloud_input(nn) is not None
+            receipt["recovery"]["regular_blank_composer"]=qa.composer(nn) is not None
+            receipt["recovery"]["exact_local_marker_any_own_text"]=LOCAL in "\n".join(names(nn))
             receipt["recovery"]["api_exact_title"]=qa.own_text(nn,TITLE)
             receipt["recovery"]["profile_button_visible"]=qa.only_control(nn,"Configure provider · OpenAI") is not None
             cancel=qa.only_control(nn,"Cancel") or qa.only_control(nn,"CANCEL")
             if qa.own_text(nn,REVIEW) and cancel:
                 qa.tap(S,cancel);receipt["emergency_cancel_exact_review"]=True
         except (ValueError,OSError,subprocess.SubprocessError,ET.ParseError):pass
+    finally:
+        if changed_display:
+            try:
+                shell("wm","size","reset");shell("wm","density","reset")
+                receipt["restored_guest_display"]=all("Override" not in shell("wm",p) for p in ("size","density"))
+            except (ValueError,OSError,subprocess.SubprocessError):receipt["restored_guest_display"]=False
+            if not receipt["restored_guest_display"]:
+                receipt.update(status="PARTIAL",failure_stage="restore_guest_display")
     return receipt
 
 if __name__=="__main__":
