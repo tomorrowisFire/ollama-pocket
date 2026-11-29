@@ -18,11 +18,12 @@ final class DeepDialogueExport {
     }
     static String json(DeepFollowUpPolicy.Session session)throws Exception{
         if(session==null)throw new IllegalArgumentException("Missing dialogue");
-        List<DeepFollowUpPolicy.Turn> turns=session.turns();
+        DeepFollowUpPolicy.History view=session.history();
+        List<DeepFollowUpPolicy.Turn> turns=view.turns;
         if(turns.isEmpty()||turns.size()>DeepFollowUpPolicy.MAX_RETAINED_TURNS)
             throw new IllegalArgumentException("No completed dialogue");
         DocumentBatchReport report=session.report;
-        long revision=session.count();
+        long revision=view.count;
         JSONArray sources=new JSONArray(),history=new JSONArray();
         for(int i=0;i<report.plan.sources.size();i++){
             DocumentBatchPolicy.Source s=report.plan.sources.get(i);

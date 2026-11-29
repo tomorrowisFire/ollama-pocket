@@ -101,8 +101,40 @@ public final class DeepFollowUpPolicyTest {
         ok(session.commitDispatched(d).request==retry&&session.count()==2);
         ok(session.turns().size()==2&&!session.transcript().contains("cancelled result"));
     }
+    private static void snapshotRace(DocumentBatchReport report)throws Exception{
+        var session=new DeepFollowUpPolicy.Session(report);
+        var before=session.history();
+        ok(before.count==0&&before.turns.isEmpty());
+        var pool=java.util.concurrent.Executors.newSingleThreadExecutor();
+        var started=new java.util.concurrent.CountDownLatch(1);
+        try{
+            var writer=pool.submit(()->{
+                started.countDown();
+                for(int i=0;i<80;i++)session.commit(session.prepare("fixed question [D1-S1]",0),"result [D1-S1]");
+            });
+            ok(started.await(5,java.util.concurrent.TimeUnit.SECONDS));
+            for(int i=0;i<256;i++){
+                var h=session.history();
+                ok(h.turns.size()==Math.min(h.count,(long)DeepFollowUpPolicy.MAX_RETAINED_TURNS));
+                long expected=h.count-h.turns.size()+1;
+                for(var turn:h.turns)ok(turn.number==expected++);
+            }
+            writer.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            var retained=session.history();
+            ok(retained.count==80&&retained.turns.size()==24&&before.count==0&&before.turns.isEmpty());
+            try{retained.turns.clear();throw new AssertionError("Mutable snapshot");}
+            catch(UnsupportedOperationException expected){ok(true);}
+            var pending=session.prepare("pending [D1-S1]",0);
+            ok(pending.claimDispatch());
+            var receipt=pending.completeDispatch("uncommitted answer");
+            var view=session.history();
+            ok(view.count==80&&view.turns.get(23).number==80);
+            session.commitDispatched(receipt);
+            ok(view.count==80&&view.turns.get(23).number==80&&session.history().count==81);
+        }finally{pool.shutdownNow();}
+    }
     public static void main(String[] args)throws Exception{
-        var report=report();dispatchRace(report);terminalDelivery(report);var session=new DeepFollowUpPolicy.Session(report);
+        var report=report();dispatchRace(report);terminalDelivery(report);snapshotRace(report);var session=new DeepFollowUpPolicy.Session(report);
         var first=session.prepare("2026년 재활용 실적은?",-1);
         ok(first.evidence.get(0).id.equals("D20-S1"));
         ok(first.prompt.contains("42톤")&&!first.prompt.contains("UNVERIFIED_NOTE_PRIVATE_MARKER"));
