@@ -702,6 +702,7 @@
     <string name="attachment_scope_changed">The conversation changed. Select the file again.</string>
     <string name="attachment_rpc_notice">Adding the excerpt does not send it. Cooperative inference, if selected later, may process it with trusted guest devices.</string>
     <string name="attachment_office_note">Office extraction is read-only. Word paragraphs, Excel stored cells, PPT slides, HWPX sections and OpenDocument text/stored cell records are supported. Formulas and macros are never executed. Formatting, visuals, notes, repeated cells and other content may be omitted; review the excerpt and original.</string>
+    <string name="attachment_source_zip_note">ZIP analysis reads selected source and text entries only. Entry and range labels describe extracted content; other files or later text may be omitted. Known sensitive paths are skipped, not comprehensively scanned for secrets. Code is never executed. Review the excerpts and originals.</string>
     <string name="attachment_pdf_version">PDF text extraction requires Android 15 or later. Other supported file formats are available.</string>
     <string name="attachment_pdf_no_text">No readable text was found in the examined pages. Try OCR mode with the desired page and language.</string>
     <string name="attachment_pdf_protected">This PDF requires a password or uses an unsupported security scheme. Protected documents are not extracted.</string>

@@ -252,6 +252,8 @@ assert "ProjectReportHandoff.compactDialogue(reviewed)" in deep_batch
 assert "R.string.deep_follow_project_compact_notice" in deep_batch
 assert "requested.valid.size()>MAX_EVIDENCE" in (src/"DeepFollowUpPolicy.java").read_text()
 assert "R.string.batch_compact_project_notice" in deep_batch
+assert "R.string.attachment_source_zip_note:R.string.attachment_office_note" in deep_batch
+assert "R.string.attachment_source_zip_note:R.string.attachment_office_note" in main
 assert deep_batch.index("DocumentBatchPolicy.InputBudget budget=new") < deep_batch.index("// Reject known oversized selections")
 assert "check();budget.check();return out;" in deep_batch
 assert "R.string.deep_follow_save_json" in deep_batch
