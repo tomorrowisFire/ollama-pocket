@@ -15,7 +15,7 @@ SERIAL = "emulator-5554"
 TARGET = "b47dbc4c21d74e843e8e35d48963e45212cd1d6d"
 APK = "46dbd0203e1609237d43a212f19d3de608102449ae52e2c2f1015e3c033a17d6"
 DRAFT = "OnHandLargeTextFixture31"
-SCALE = "1.5"
+SCALE = "1.26"
 
 
 def scaled(value, target):
@@ -40,11 +40,31 @@ def normal_chat_control_height(tree):
     return rows[0][3]-rows[0][1]
 
 
+def only_override(text, key):
+    # Android uses exact, untranslated wm shell protocol; no guest content included.
+    pattern={"size":r"^Override size: ([1-9]\d{1,3}x[1-9]\d{1,3})$",
+             "density":r"^Override density: ([1-9]\d{1,3})$"}[key]
+    matches=re.findall(pattern,text,re.MULTILINE)
+    if len(matches)>1:raise ValueError("ambiguous display override")
+    return matches[0] if matches else None
+
+
+def current_display(text, key):
+    v=only_override(text,key)
+    if v is not None:return v
+    pattern={"size":r"^Physical size: ([1-9]\d{1,3}x[1-9]\d{1,3})$",
+             "density":r"^Physical density: ([1-9]\d{1,3})$"}[key]
+    matches=re.findall(pattern,text,re.MULTILINE)
+    if len(matches)!=1:raise ValueError("unknown display protocol")
+    return matches[0]
+
+
 def scenario(serial, out, smoke):
     result = {"status":"BLOCKED", "checks":[], "scope":"Exact signed Android offline; large text with typed draft and navigation. No TalkBack or full UX score."}
     stage = "identity"
     changed = False
     original = None
+    restore_size = restore_density = False
 
     def shell(*args):
         return q.adb("-s", serial, "shell", *args, timeout=10)
@@ -73,6 +93,15 @@ def scenario(serial, out, smoke):
         need(shell("getprop", "ro.kernel.qemu") == "1" and shell("getprop", "ro.product.cpu.abi") == "x86_64", "wrong guest")
         need([shell("settings", "get", "global", key) for key in ("airplane_mode_on", "wifi_on", "mobile_data")] == ["1","0","0"], "not offline")
         need(smoke.get("commit") == TARGET and smoke.get("status") == "PASS" and smoke.get("checks", {}).get("installed_apk_sha256") == APK, "exact installed app not verified")
+        stage = "exact_phone_display"
+        need(only_override(shell("wm","size"),"size") is None and only_override(shell("wm","density"),"density") is None,"unexpected existing display overrides")
+        restore_density=True
+        shell("wm","density","160")
+        restore_size=True
+        shell("wm","size","360x720")
+        need(current_display(shell("wm","size"),"size")=="360x720" and current_display(shell("wm","density"),"density")=="160",
+             "fixed 360dp emulator viewport unavailable")
+        result["guest_profiles"]=["360dp@160dpi"]
         stage = "verified_original_scale"
         original = shell("settings", "get", "system", "font_scale")
         need(original == "null" or (re.fullmatch(r"\d{1,2}(?:\.\d{1,6})?",original) and scaled(original,"1")), "guest not default-scale")
@@ -86,7 +115,7 @@ def scenario(serial, out, smoke):
         result["normal_chat_bounds_height_large_px"]=normal_chat_control_height(home)
         editor = real_visible_controls(home)
         need(editor is not None,"visible named composer actions unavailable")
-        result["checks"].append("Android system setting 1.5 confirmed and exact app composer, menu and attachment exposed distinct usable locations")
+        result["checks"].append("Android system setting 1.26 confirmed and exact app composer, menu and attachment exposed distinct usable locations")
         stage = "actual_keyboard_and_return"
         qa.tap(serial,editor)
         shell("input","text",DRAFT)
@@ -109,6 +138,19 @@ def scenario(serial, out, smoke):
                 result["screenshot"]=qa.evidence(path,Path(out))
         except (OSError,ValueError,subprocess.SubprocessError):
             result["screenshot_status"]="not_captured"
+        stage = "fixed_600dp_while_large_text"
+        shell("wm","size","600x900")
+        need(current_display(shell("wm","size"),"size")=="600x900" and current_display(shell("wm","density"),"density")=="160" and
+             scaled(shell("settings","get","system","font_scale"),SCALE),"fixed 600dp + large text not configured")
+        wait(lambda ns:real_visible_controls(ns,DRAFT),"typed draft or labeled app controls lost at fixed 600dp")
+        result["guest_profiles"].append("600dp@160dpi")
+        try:
+            path=Path(out)/"large-text-wide.png"
+            qa.bounded_screen(serial,path)
+            if path.is_file():result["wide_screenshot"]=qa.evidence(path,Path(out))
+        except (OSError,ValueError,subprocess.SubprocessError):
+            result["wide_screenshot_status"]="not_captured"
+        result["checks"].append("same actual draft and named controls visible at 600dp with 126% configured")
         result["status"]="PASS"
     except (ValueError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
         result.update(status="PARTIAL" if result["checks"] else "BLOCKED", failure_stage=stage, reason=type(exc).__name__)
@@ -124,6 +166,15 @@ def scenario(serial, out, smoke):
                 result["system_setting_restored"]=False
             if not result["system_setting_restored"]:
                 result.update(status="PARTIAL",failure_stage="restore_original_disposable_system_font")
+        if restore_size or restore_density:
+            try:
+                for key,was_changed in (("size",restore_size),("density",restore_density)):
+                    if was_changed:shell("wm",key,"reset")
+                result["display_restored"]=all(only_override(shell("wm",key),key) is None for key in ("size","density"))
+            except (OSError,ValueError,subprocess.SubprocessError):
+                result["display_restored"]=False
+            if not result["display_restored"]:
+                result.update(status="PARTIAL",failure_stage="restore_original_disposable_display")
     return result
 
 def main():

@@ -135,5 +135,6 @@ jobs:
             ${{ runner.temp }}/onhand-qa/large-text/large-text.json
             ${{ runner.temp }}/onhand-qa/large-text/smoke/smoke.json
             ${{ runner.temp }}/onhand-qa/large-text/large-text-home.png
+            ${{ runner.temp }}/onhand-qa/large-text/large-text-wide.png
           if-no-files-found: warn
           retention-days: 7
