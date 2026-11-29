@@ -67,8 +67,12 @@ final class DeepFollowUpPolicy {
             this.owner=owner;this.revision=revision;this.question=question;this.source=source;
             this.prompt=prompt;this.legacyCitationPolicy=legacyCitationPolicy;this.evidence=Collections.unmodifiableList(new ArrayList<>(evidence));
         }
-        /** Restored, consumed, or superseded requests are not live inference permissions. */
-        boolean dispatchable(){return !legacyCitationPolicy&&owner.current(this)&&AttachmentText.hasContent(prompt);}
+        // Guarded by the owning Session monitor. A reviewed request is single-use,
+        // even if transport fails; a retry needs a newly prepared reviewed request.
+        private boolean claimed;
+        boolean dispatchable(){return owner.canDispatch(this);}
+        boolean claimDispatch(){return owner.claimDispatch(this);}
+        void finishDispatch(){owner.finishDispatch(this);}
     }
     static final class Turn {
         final long number;
@@ -88,6 +92,7 @@ final class DeepFollowUpPolicy {
         final DocumentBatchReport report;
         private volatile long revision;
         private final List<Turn> turns=new ArrayList<>();
+        private Request activeDispatch;
         Session(DocumentBatchReport report){
             if(report==null)throw new IllegalArgumentException("Report required");
             this.report=report;
@@ -102,9 +107,20 @@ final class DeepFollowUpPolicy {
                 if(note.unit.source==source&&report.hasExtractedEvidence(note))return true;
             return false;
         }
-        List<Turn> turns(){return Collections.unmodifiableList(new ArrayList<>(turns));}
+        synchronized List<Turn> turns(){return Collections.unmodifiableList(new ArrayList<>(turns));}
         long count(){return revision;}
         boolean current(Request request){return request!=null&&request.owner==this&&request.revision==revision;}
+        private synchronized boolean canDispatch(Request request){
+            return current(request)&&activeDispatch==null&&!request.claimed&&!request.legacyCitationPolicy&&
+                    AttachmentText.hasContent(request.prompt);
+        }
+        private synchronized boolean claimDispatch(Request request){
+            if(!canDispatch(request))return false;
+            request.claimed=true;activeDispatch=request;return true;
+        }
+        private synchronized void finishDispatch(Request request){
+            if(activeDispatch==request)activeDispatch=null;
+        }
         private Evidence window(DocumentBatchPolicy.Note note,List<String> query,int size,Evidence prior){
             String value=note.unit.text;
             // Use exact-case or case-insensitive offsets without indexing a case-folded string
@@ -139,7 +155,7 @@ final class DeepFollowUpPolicy {
             if(to<=from||!AttachmentText.hasContent(value.substring(from,to)))return null;
             return new Evidence(note,from,to);
         }
-        Request prepare(String question,int source){return prepare(question,source,false);}
+        synchronized Request prepare(String question,int source){return prepare(question,source,false);}
         private Request prepare(String question,int source,boolean legacy){
             question=text(question,MAX_QUESTION);
             if(source < -1||source>=report.plan.sources.size()||source>=0&&!available(source))
@@ -218,15 +234,15 @@ final class DeepFollowUpPolicy {
             if(DocumentBatchPolicy.fits(prompt+context,TOKENS))prompt+=context;
             return new Request(this,revision,question,source,prompt,selected,legacy);
         }
-        Turn commit(Request request,String answer){
-            if(!current(request)||revision==Long.MAX_VALUE)throw new IllegalArgumentException("Stale follow-up");
+        synchronized Turn commit(Request request,String answer){
+            if(!current(request)||revision==Long.MAX_VALUE||activeDispatch!=null)
+                throw new IllegalArgumentException("Stale or active follow-up");
             Turn turn=new Turn(revision+1,request,text(answer,MAX_ANSWER));
-            revision++;
             if(turns.size()>=MAX_RETAINED_TURNS)turns.remove(0);
-            turns.add(turn);return turn;
+            turns.add(turn);revision=turn.number;return turn;
         }
         /** Export retained dialogue and supplied/cited ranges, not raw source files or prompts. */
-        String transcript(){
+        synchronized String transcript(){
             StringBuilder out=new StringBuilder();
             out.append("Deep follow-up dialogue — retained ").append(turns.size()).append(" of ").append(revision)
                 .append(" completed turns; excerpts and generated answers are not fact verification.\n");

@@ -84,7 +84,9 @@ final class DocumentBatchRunner {
         if(request==null||!request.dispatchable()||request.evidence.isEmpty()||request.evidence.size()>DeepFollowUpPolicy.MAX_EVIDENCE||
                 !DocumentBatchPolicy.fits(request.prompt,DeepFollowUpPolicy.TOKENS))
             throw new IllegalArgumentException("No fitting follow-up evidence");
-        return runSingle(request.prompt,DeepFollowUpPolicy.MAX_ANSWER,DeepFollowUpPolicy.TOKENS,DeepFollowUpPolicy.MAX_MILLIS);
+        if(!request.claimDispatch())throw new IllegalArgumentException("Follow-up already claimed or session busy");
+        try{return runSingle(request.prompt,DeepFollowUpPolicy.MAX_ANSWER,DeepFollowUpPolicy.TOKENS,DeepFollowUpPolicy.MAX_MILLIS);}
+        finally{request.finishDispatch();}
     }
     private String runSingle(String prompt,int chars,int tokens,long timeLimit)throws Exception{
         if(!DocumentBatchPolicy.fits(prompt,tokens)||timeLimit<=0)throw new IllegalArgumentException("Single request budget");

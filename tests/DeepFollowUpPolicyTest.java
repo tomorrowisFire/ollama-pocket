@@ -19,8 +19,51 @@ public final class DeepFollowUpPolicyTest {
         ok(result.status==DocumentBatchPolicy.Status.COMPLETED);
         return new DocumentBatchReport(plan,result,"fixture",null,calls.get(),1);
     }
-    public static void main(String[] args){
-        var report=report();var session=new DeepFollowUpPolicy.Session(report);
+    private static void dispatchRace(DocumentBatchReport report)throws Exception{
+        var session=new DeepFollowUpPolicy.Session(report);
+        var same=session.prepare("first reviewed request",0);
+        var different=session.prepare("other reviewed request",0);
+        var other=new DeepFollowUpPolicy.Session(report).prepare("independent session",0);
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(8);
+        var gate=new java.util.concurrent.CountDownLatch(1);
+        var wins=new AtomicInteger();
+        var winner=new java.util.concurrent.atomic.AtomicReference<DeepFollowUpPolicy.Request>();
+        var jobs=new ArrayList<java.util.concurrent.Future<?>>();
+        try{
+            for(int i=0;i<16;i++){
+                final var candidate=i%2==0?same:different;
+                jobs.add(pool.submit(()->{
+                    gate.await();
+                    if(candidate.claimDispatch()){wins.incrementAndGet();winner.set(candidate);}
+                    return null;
+                }));
+            }
+            gate.countDown();
+            for(var job:jobs)job.get(5,java.util.concurrent.TimeUnit.SECONDS);
+            ok(wins.get()==1&&winner.get()!=null);
+            ok(!same.dispatchable()&&!different.dispatchable());
+            ok(!same.claimDispatch()&&!different.claimDispatch());
+            reject(()->session.commit(same,"must not commit while dispatch active"));
+            reject(()->session.commit(different,"must not commit while dispatch active"));
+            ok(other.claimDispatch());other.finishDispatch();
+            var lost=winner.get()==same?different:same;
+            lost.finishDispatch(); // A non-owner cannot release the active claim.
+            ok(!lost.claimDispatch());
+            winner.get().finishDispatch();
+            ok(!winner.get().dispatchable()&&!winner.get().claimDispatch());
+            ok(lost.dispatchable()&&lost.claimDispatch());
+            lost.finishDispatch();
+            ok(!lost.claimDispatch());
+            // Failed or cancelled transport leaves the revision available for a new review.
+            var fresh=session.prepare("new review after failure",0);
+            ok(fresh.claimDispatch());
+            fresh.finishDispatch();
+            session.commit(fresh,"new answer [D1-S1]");
+            ok(session.count()==1&&!fresh.claimDispatch()&&!same.claimDispatch()&&!different.claimDispatch());
+        }finally{pool.shutdownNow();}
+    }
+    public static void main(String[] args)throws Exception{
+        var report=report();dispatchRace(report);var session=new DeepFollowUpPolicy.Session(report);
         var first=session.prepare("2026년 재활용 실적은?",-1);
         ok(first.evidence.get(0).id.equals("D20-S1"));
         ok(first.prompt.contains("42톤")&&!first.prompt.contains("UNVERIFIED_NOTE_PRIVATE_MARKER"));
