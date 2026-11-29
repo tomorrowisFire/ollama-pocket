@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "commit": "3ed2edc9b9654ccc717d15e207910279ddd7a8c2",
+  "apk_sha256": "94dc97f4c47531ccfd3cd6938a75dff156b4a23cf3814c60e0481d87e36b32e3",
+  "run_id": 46240408312,
+  "artifact_id": 15302057313,
+  "artifact_name": "AI-in-Pocket-Cooperative-RPC-APK",
+  "apk_name": "OnHand-AI-v0.12.0-Cooperative-ARM64.apk",
+  "api": 35,
+  "emulator_abi": "x86_64",
+  "scope": "Disposable public CI emulator only; ABI translation must be demonstrated, not assumed. No physical-device or independent-review claim."
+}

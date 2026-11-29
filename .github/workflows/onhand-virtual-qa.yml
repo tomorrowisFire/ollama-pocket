@@ -1,0 +1,69 @@
+name: OnHand isolated Android virtual QA
+on:
+  push:
+    branches: [qa/onhand-virtual-evaluation-v1]
+    paths:
+      - '.github/workflows/onhand-virtual-qa.yml'
+      - 'scripts/onhand_virtual_eval.py'
+      - 'scripts/onhand_qa_session.py'
+      - 'tests/test_onhand_virtual_eval.py'
+      - 'docs/onhand-virtual-target.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: onhand-virtual-qa
+  cancel-in-progress: false
+jobs:
+  virtual-smoke:
+    if: github.ref == 'refs/heads/qa/onhand-virtual-evaluation-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate QA gate and acquire exact public test APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=scripts python tests/test_onhand_virtual_eval.py
+          python scripts/onhand_qa_session.py acquire --target docs/onhand-virtual-target.json --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/onhand-apk"
+      - name: Provision disposable Android API 35 emulator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/onhand-qa"
+          {
+            uname -m
+            test -c /dev/kvm
+            sudo chmod a+rw /dev/kvm
+            sdkmanager --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'build-tools;35.0.0'
+            printf 'no\n' | avdmanager create avd --force --name OnHandQa35 --package 'system-images;android-35;google_apis;x86_64'
+            "$ANDROID_HOME/emulator/emulator" -accel-check
+          } 2>&1 | tee "$RUNNER_TEMP/onhand-qa/provision.log"
+      - name: Boot isolated emulator and run actual APK smoke
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd OnHandQa35 -wipe-data -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096 -cores 2 >"$RUNNER_TEMP/onhand-qa/emulator.log" 2>&1 &
+          emu=$!
+          trap 'kill "$emu" 2>/dev/null || true' EXIT
+          timeout 420 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell settings put global mobile_data 0
+          python scripts/onhand_qa_session.py execute --target docs/onhand-virtual-target.json --apk-dir "$RUNNER_TEMP/onhand-apk" --out "$RUNNER_TEMP/onhand-qa/session"
+      - name: Preserve bounded synthetic QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnHand-Android-Virtual-QA
+          path: ${{ runner.temp }}/onhand-qa/
+          if-no-files-found: warn
+          retention-days: 7
