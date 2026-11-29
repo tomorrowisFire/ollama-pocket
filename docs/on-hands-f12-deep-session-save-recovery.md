@@ -1,0 +1,5 @@
+# F12 r018 / AT — read-only save uncertainty classification
+
+Parent r017 857786ba3be47d7d6c08adc48ede5323a35b2a4d. A/B/C simulated scope: retain only the workspace ID, expected ciphertext revision and bounded intended-payload SHA-256 in a process-local receipt. Inspect the same authenticated current snapshot; exact matching payload means that payload is already saved (not proof that the latest write ran). Missing create target or unchanged update base permits a separate reviewed retry. Changed, missing update target or mismatched payload fails closed. No automatic write, delete, key creation, persisted receipt or raw plaintext retention in this module. The caller must use authenticated reads, and separately review any subsequent write with the original revision.
+
+Actual OpenJDK 21.0.12.1, javac --release 17, DeepSessionSaveRecoveryTest: PASS 29 checks. Locally tested Git blobs source 2e12a358533fc63439e83a6f52c45c2af85e07cd and test ece3ccbac386b5d93222c5317f0ccff2c6860832. Android UI, storage-failure injection, process death and combined CI NOT_RUN. No release or entitlement changes.
