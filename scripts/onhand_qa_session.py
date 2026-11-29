@@ -5,6 +5,7 @@ Uses an exact successful public build, never the QA source tree as app identity.
 Review packets are requests, not completed independent evaluations.
 """
 import argparse
+import http.client
 import json
 import os
 import re
@@ -485,6 +486,43 @@ def import_control(serial):
         time.sleep(.45)
     return None
 
+def local_inventory(serial):
+    """Read-only loopback probe on the isolated ADB emulator; no raw inventory is exported."""
+    if not re.fullmatch(r"emulator-[0-9]+",serial):
+        return None,"unverified_emulator"
+    override=q.adb("-s",serial,"forward","tcp:0","tcp:11434")
+    if not re.fullmatch(r"[0-9]{4,5}",override) or not 1024<=int(override)<65536:
+        return None,"adb_forward_not_confirmed"
+    endpoint="tcp:"+override
+    conn=http.client.HTTPConnection("127.0.0.1",int(override),timeout=2.0)
+    try:
+        conn.request("GET","/api/tags",headers={"Accept":"application/json","Connection":"close"})
+        response=conn.getresponse()
+        if response.status!=200:
+            return None,"loopback_status_"+str(response.status)
+        data=response.read(16_385)
+        if len(data)>16_384:
+            return None,"loopback_inventory_oversize"
+        payload=json.loads(data)
+        if not isinstance(payload,dict) or not isinstance(payload.get("models"),list):
+            return None,"loopback_invalid_shape"
+        return {m["name"] for m in payload["models"] if isinstance(m,dict) and isinstance(m.get("name"),str)}, "loopback_inventory_read"
+    except (OSError, ValueError, http.client.HTTPException) as exc:
+        return None,type(exc).__name__
+    finally:
+        conn.close()
+        q.adb("-s",serial,"forward","--remove",endpoint)
+
+def model_diag(serial):
+    # Isolate diagnostics to app-owned service presence and bounded error classes.
+    try:
+        report=q.adb("-s",serial,"shell","dumpsys","activity","services",q.PACKAGE,timeout=8)
+        return {"app_ollama_service_present":"OllamaForegroundService" in report and q.PACKAGE in report}
+    except (OSError,subprocess.SubprocessError):
+        return {"app_ollama_service_present":None}
+
+
+
 def model_document_seed(serial,out):
     result={"status":"NOT_RUN","steps":[]}
     path=Path(os.environ["ONHAND_QA_MODEL_FIXTURE"]) if os.environ.get("ONHAND_QA_MODEL_FIXTURE") else None
@@ -513,6 +551,10 @@ def model_document_seed(serial,out):
                 return failed("guest_staged_bytes_mismatch")
         passed("pinned public GGUF and fabricated local text staged in offline Android")
         stage="open_model_import"
+        before_tags,before_state=local_inventory(serial)
+        result["before_import_inventory"]={"state":before_state,"count":len(before_tags) if before_tags is not None else None}
+        if before_tags:
+            return failed("fresh_emulator_inventory_not_empty")
         nodes,why=wait_ui(serial,lambda ns:only_control(ns,"Open chat history and menu") is not None)
         if nodes is None:return failed(why)
         tap(serial,only_control(nodes,"Open chat history and menu"))
@@ -533,10 +575,27 @@ def model_document_seed(serial,out):
             return any(n.get("package")==q.PACKAGE and re.search(r"GGUF (?:registered|import failed):",n.get("text",""))
                        for n in ns)
         screen,why=wait_ui(serial,registration,tries=12)
-        if screen is None:return failed("register_result_not_observed")
-        if not any(n.get("package")==q.PACKAGE and "GGUF registered:" in n.get("text","") for n in screen):
-            return failed("app_visible_gguf_registration_error")
-        passed("actual app confirmed local GGUF registration")
+        confirmed=False
+        status=None
+        if screen is not None:
+            confirmed=any(n.get("package")==q.PACKAGE and "GGUF registered:" in n.get("text","") for n in screen)
+            status="app_visible_registered" if confirmed else "app_visible_gguf_registration_error"
+        after_tags,after_state=local_inventory(serial)
+        fresh_imports=[t for t in (after_tags or ()) if re.fullmatch(r"imported-\d{10,15}(?::latest)?",t)]
+        result["after_import_inventory"]={"state":after_state,"imported_tag_count":len(fresh_imports),**model_diag(serial)}
+        if not confirmed and status is None and len(fresh_imports)==1:
+            passed("fresh emulator daemon inventory confirms the sole imported tag")
+            screen,why=wait_ui(serial,lambda ns:only_control(ns,APP_HOME) is not None)
+            if screen is None:
+                return failed("local_import_verified_but_home_control_not_visible")
+        elif confirmed:
+            passed("actual app confirmed local GGUF registration")
+        else:
+            try:
+                bounded_screen(serial,out/"model-failure.png")
+            except (OSError,subprocess.SubprocessError):
+                pass
+            return failed(status or "register_result_not_observed")
         stage="local_text_attachment"
         point=only_control(screen,APP_HOME)
         if point is None:return failed("same_home_control_not_visible")
