@@ -70,8 +70,8 @@ def evidence(path, root):
 def capture_ui(serial, out):
     """Collect observations, not a screenshot quality verdict."""
     observations = []
-    for name, width, height, dpi in (("phone",1080,2160,440),("tablet",1600,2560,320),
-                                    ("landscape",2160,1080,320)):
+    for name, width, height, dpi in (("phone",1080,1920,440),("tablet",1600,1920,320),
+                                    ("landscape",1920,1080,320)):
         stage="request_override"
         try:
             q.adb("-s",serial,"shell","wm","size",f"{width}x{height}")
@@ -244,6 +244,36 @@ def settings_at(serial,key):
     tap(serial,only_control(nodes,pane))
     return wait_ui(serial,inside)
 
+def android_picker_choice(nodes, title, choice):
+    owned=lambda n: n.get("package") == q.PACKAGE
+    # AlertDialog from the pinned app uses ListView + CheckedTextView rows.
+    # A row can be handled by the parent ListView, without a clickable node flag.
+    if not any(owned(n) and n.get("text") == title for n in nodes):
+        return None, "expected_dialog_title_not_visible"
+    target = [n for n in nodes if owned(n) and n.get("enabled") == "true" and
+              choice in (n.get("text"),n.get("content-desc"))]
+    if len(target) != 1:
+        return None, "choice_absent_or_ambiguous"
+    if target[0].get("clickable") == "true":
+        return only_control(nodes,choice), "clickable_choice"
+    for listing in nodes:
+        if (owned(listing) and listing.get("class") == "android.widget.ListView" and
+                target[0] in list(listing.iter("node")) and
+                target[0].get("class") == "android.widget.CheckedTextView"):
+            rect=re.fullmatch(r"\[(\d{1,5}),(\d{1,5})\]\[(\d{1,5}),(\d{1,5})\]",target[0].get("bounds",""))
+            if rect:
+                x1,y1,x2,y2=map(int,rect.groups())
+                if x1<x2 and y1<y2:
+                    return ((x1+x2)//2,(y1+y2)//2), "native_list_row"
+    return None,"choice_not_actionable"
+
+def bounded_screen(serial,path):
+    image=q.adb("-s",serial,"exec-out","screencap","-p",binary=True)
+    if image.startswith(b"\x89PNG\r\n\x1a\n") and 0<len(image)<=10*1024*1024:
+        with path.open("xb") as f:
+            f.write(image)
+
+
 def language_transition(serial,current_key,current_value,next_choice,next_key,next_value):
     nodes,reason=settings_at(serial,current_key)
     if nodes is None:
@@ -253,14 +283,16 @@ def language_transition(serial,current_key,current_value,next_choice,next_key,ne
     if point is None:
         return False,"unambiguous_current_language_setting_not_visible"
     tap(serial,point)
+    picker_state="not_seen"
     def option(panel):
-        # A native single-choice picker has an app-owned title plus a unique row.
-        return (any(n.get("package")==q.PACKAGE and n.get("text")==label for n in panel) and
-                only_control(panel,next_choice) is not None)
+        nonlocal picker_state
+        point,picker_state=android_picker_choice(panel,label,next_choice)
+        return point is not None
     choices,reason=wait_ui(serial,option)
     if choices is None:
-        return False,"language_choice_not_visible:"+str(reason)
-    tap(serial,only_control(choices,next_choice))
+        return False,"language_choice_not_visible:"+str(reason)+":"+picker_state
+    point,picker_state=android_picker_choice(choices,label,next_choice)
+    tap(serial,point)
     after,reason=settings_at(serial,next_key)
     if after is None:
         return False,"translated_settings_not_visible:"+str(reason)
@@ -320,6 +352,11 @@ def execute(t, apk_dir, out):
             functional=functional_seed(devices[0])
             if len(functional["steps"]) >= 3 and functional["steps"][-1]["case"] == "actual tap opens settings and exposes a settings heading":
                 locale=locale_seed(devices[0])
+            if locale.get("failure_stage"):
+                try:
+                    bounded_screen(devices[0],out/"locale-failure.png")
+                except (OSError,subprocess.SubprocessError):
+                    pass
             observations=capture_ui(devices[0],out)
     q.write_json(out/"functional-seed.json",{**bind(t),**functional})
     q.write_json(out/"locale-seed.json",{**bind(t),**locale})
