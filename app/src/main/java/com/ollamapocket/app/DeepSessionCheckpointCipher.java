@@ -12,6 +12,7 @@ final class DeepSessionCheckpointCipher {
     static final int MAX_PLAIN_BYTES=2*1024*1024;
     private static final byte[] HEADER={'O','H','D','S',1};
     private static final int IV_BYTES=12,TAG_BYTES=16,OFFSET=HEADER.length+IV_BYTES;
+    static final int MIN_SEALED_BYTES=OFFSET+TAG_BYTES+1;
     static final int MAX_SEALED_BYTES=MAX_PLAIN_BYTES+OFFSET+TAG_BYTES;
     private DeepSessionCheckpointCipher(){}
 
@@ -37,7 +38,7 @@ final class DeepSessionCheckpointCipher {
     }
     static byte[] open(SecretKey key,String workspace,byte[] sealed)throws GeneralSecurityException{
         byte[] aad=scope(workspace);
-        if(key==null||sealed==null||sealed.length<=OFFSET+TAG_BYTES||sealed.length>MAX_SEALED_BYTES)
+        if(key==null||sealed==null||sealed.length<MIN_SEALED_BYTES||sealed.length>MAX_SEALED_BYTES)
             throw new GeneralSecurityException("Checkpoint size");
         for(int i=0;i<HEADER.length;i++)if(sealed[i]!=HEADER[i])
             throw new GeneralSecurityException("Checkpoint format");

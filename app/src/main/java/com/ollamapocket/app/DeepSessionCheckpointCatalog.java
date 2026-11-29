@@ -16,6 +16,20 @@ import java.util.*;
 final class DeepSessionCheckpointCatalog {
     static final int MAX_ENTRIES=100,MAX_DIRECTORY_ITEMS=1024;
     private final Path root;
+    enum SizeState { UNVERIFIED, TOO_SHORT, TOO_LARGE }
+    /** Filesystem metadata only; no claim of authentication, content or restore success. */
+    static final class Entry {
+        final String workspace;
+        final long bytes,modifiedMillis;
+        final SizeState sizeState;
+        private Entry(String workspace,long bytes,long modifiedMillis){
+            this.workspace=workspace;this.bytes=bytes;this.modifiedMillis=modifiedMillis;
+            sizeState=bytes<DeepSessionCheckpointCipher.MIN_SEALED_BYTES?SizeState.TOO_SHORT:
+                bytes>DeepSessionCheckpointCipher.MAX_SEALED_BYTES?SizeState.TOO_LARGE:SizeState.UNVERIFIED;
+        }
+        boolean canRestore(){return sizeState==SizeState.UNVERIFIED;}
+        boolean canReviewDiscard(){return sizeState!=SizeState.TOO_LARGE;}
+    }
     static final class Review {
         final String workspace;
         final long bytes;
@@ -48,21 +62,30 @@ final class DeepSessionCheckpointCatalog {
             try(FileLock held=lock){checkRoot();return op.run();}
         }
     }
-    List<String> list()throws Exception{
+    /** Most recently modified first, deterministic full-ID tie break. No decryption or index write. */
+    List<Entry> entries()throws Exception{
         return locked(()->{
-            List<String> ids=new ArrayList<>();int seen=0;
+            List<Entry> rows=new ArrayList<>();int seen=0;
             try(DirectoryStream<Path> entries=Files.newDirectoryStream(root)){
                 for(Path entry:entries){
                     if(++seen>MAX_DIRECTORY_ITEMS)throw new IOException("Checkpoint directory limit");
                     String name=entry.getFileName().toString();
                     if(!name.matches("[a-f0-9]{32}\\.ohds"))continue;
-                    if(!Files.isRegularFile(entry,LinkOption.NOFOLLOW_LINKS))continue;
-                    if(ids.size()>=MAX_ENTRIES)throw new IOException("Checkpoint catalog limit");
-                    ids.add(name.substring(0,32));
+                    BasicFileAttributes attr=Files.readAttributes(entry,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
+                    if(!attr.isRegularFile())continue;
+                    if(rows.size()>=MAX_ENTRIES)throw new IOException("Checkpoint catalog limit");
+                    rows.add(new Entry(name.substring(0,32),attr.size(),attr.lastModifiedTime().toMillis()));
                 }
             }
-            Collections.sort(ids);return Collections.unmodifiableList(ids);
+            rows.sort(Comparator.comparingLong((Entry e)->e.modifiedMillis).reversed().thenComparing(e->e.workspace));
+            return Collections.unmodifiableList(rows);
         });
+    }
+    /** Preserve the existing ID-only ordering and admission contract. */
+    List<String> list()throws Exception{
+        List<String> ids=new ArrayList<>();
+        for(Entry entry:entries())ids.add(entry.workspace);
+        Collections.sort(ids);return Collections.unmodifiableList(ids);
     }
     private Review inspectLocked(String workspace)throws Exception{
         Path file=path(workspace);
