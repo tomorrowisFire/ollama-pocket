@@ -117,6 +117,53 @@ def history_prompt_scan(serial, is_current_chat, expected, n=30):
     return found
 
 
+def branch_history_scan(serial, is_current_chat, wanted, proof, cap=45):
+    # Compare the entire bounded transcript from latest to stable top, not only 14 snapshots.
+    # Expose just synthetic row ordinals and bounded counts, not transcript or input text.
+    all_rows=(*PROMPTS,BRANCH_PROMPT)
+    found=set()
+    raw=set()
+    prior=None
+    stagnant=0
+    proof.update({"samples":0,"scrolls":0,"jumped_latest":False,"top_stable":False})
+    def finish(reason):
+        proof["end"]=reason
+        proof["exact_user_ordinals"]=[i for i,p in enumerate(all_rows,1) if p in found]
+        proof["raw_text_ordinals"]=[i for i,p in enumerate(all_rows,1) if p in raw]
+        return found
+    for _ in range(cap):
+        ns=qa.ui_nodes(serial)
+        if not is_current_chat(ns):return finish("transcript_not_observable")
+        proof["samples"]+=1
+        stable_rows=[n for n in ns if n.get("package")==q.PACKAGE and n.get("class")=="android.widget.TextView"]
+        raw.update(n.get("text") for n in stable_rows if n.get("text") in all_rows)
+        found.update(user_messages(ns))
+        if any(item not in wanted for item in found):return finish("unexpected_exact_row")
+        if proof["samples"]==1:
+            latest=qa.only_control(ns,"Jump to latest reply")
+            if latest:
+                qa.tap(serial,latest); proof["jumped_latest"]=True
+                time.sleep(.4)
+                continue
+        bounds=transcript_scroll_point(ns)
+        if bounds is None:return finish("no_exact_scroll_view")
+        x1,y1,x2,y2=bounds
+        # Track only in memory whether app text rectangles moved between swipes.
+        sig=tuple((n.get("text"), n.get("bounds")) for n in stable_rows if (dimensions:=qa.rect_of(n)) and
+                  dimensions[1]<y2 and dimensions[3]>y1)
+        stagnant=stagnant+1 if sig and sig==prior else 0
+        prior=sig
+        if stagnant>=3:
+            proof["top_stable"]=True
+            return finish("stable_top")
+        x=x1+(x2-x1)*9//10
+        q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+(y2-y1)*1//10),
+              str(x),str(y1+(y2-y1)*9//10),"350",timeout=8)
+        proof["scrolls"]+=1
+        time.sleep(.4)
+    return finish("scan_bound_exceeded")
+
+
 def failure_only_actual_owned_control(serial, tag, verify_offline):
     """Separate, actual loopback health check after the UI attempt did not complete."""
     verify_offline()
@@ -296,8 +343,9 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     branch=read_completed_transcript(serial,empty_chat,receipt,"branch_answer",exclude=previous)
     need(branch is not None,"branch_exact_reply_not_seen")
     receipt["followup"]["branch_answer"]=branch
-    seen_branch=history_prompt_scan(serial,empty_chat,(*PROMPTS,BRANCH_PROMPT),n=14)
-    need(set(seen_branch)=={PLAIN,BRANCH_PROMPT},"branch_incorrect_prompt_set")
+    before_switch={};receipt["followup"]["branch_visible_row_scan"]=before_switch
+    seen_branch=branch_history_scan(serial,empty_chat,{PLAIN,BRANCH_PROMPT},before_switch)
+    need(set(seen_branch)=={PLAIN,BRANCH_PROMPT} and before_switch["top_stable"],"branch_incorrect_prompt_set")
     receipt["followup"]["branch_keeps_only_preceding_turn"]=True
     parent_title=PLAIN
     branch_title="Branch · "+BRANCH_PROMPT
@@ -311,8 +359,9 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     switch(parent_title)
     original=read_completed_transcript(serial,empty_chat,receipt,"branch_parent_back",expected=witness)
     need(original==witness,"branch_parent_original_reply_missing")
-    old_rows=history_prompt_scan(serial,empty_chat,(*PROMPTS,BRANCH_PROMPT),n=17)
-    need(set(old_rows)==set(PROMPTS),"branch_parent_original_rows_changed")
+    parent_scan={};receipt["followup"]["parent_visible_row_scan"]=parent_scan
+    old_rows=branch_history_scan(serial,empty_chat,set(PROMPTS),parent_scan)
+    need(set(old_rows)==set(PROMPTS) and parent_scan["top_stable"],"branch_parent_original_rows_changed")
     receipt["followup"]["parent_keeps_original_three_and_answer"]=True
     pid0=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
     need(re.fullmatch(r"[1-9]\d{0,6}",pid0),"branch_prior_pid_invalid")
@@ -325,8 +374,9 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     switch(branch_title)
     branch_cold=read_completed_transcript(serial,empty_chat,receipt,"branch_fork_cold",expected=branch)
     need(branch_cold==branch,"branch_reply_missing_cold")
-    branch_inputs=history_prompt_scan(serial,empty_chat,(*PROMPTS,BRANCH_PROMPT),n=14)
-    need(set(branch_inputs)=={PLAIN,BRANCH_PROMPT},"branch_inputs_wrong_cold")
+    after_cold={};receipt["followup"]["branch_cold_row_scan"]=after_cold
+    branch_inputs=branch_history_scan(serial,empty_chat,{PLAIN,BRANCH_PROMPT},after_cold)
+    need(set(branch_inputs)=={PLAIN,BRANCH_PROMPT} and after_cold["top_stable"],"branch_inputs_wrong_cold")
     receipt["followup"]["actual_new_process_two_histories_preserved"]=True
     receipt["followup"]["status"]="PASS"
     receipt["status"]="PASS"
