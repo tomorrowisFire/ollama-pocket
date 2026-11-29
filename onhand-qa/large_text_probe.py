@@ -140,10 +140,30 @@ def scenario(serial, out, smoke):
             result["screenshot_status"]="not_captured"
         stage = "fixed_600dp_while_large_text"
         shell("wm","size","600x900")
-        need(current_display(shell("wm","size"),"size")=="600x900" and current_display(shell("wm","density"),"density")=="160" and
-             scaled(shell("settings","get","system","font_scale"),SCALE),"fixed 600dp + large text not configured")
-        wait(lambda ns:real_visible_controls(ns,DRAFT),"typed draft or labeled app controls lost at fixed 600dp")
+        actual_size=current_display(shell("wm","size"),"size")
+        dpi=current_display(shell("wm","density"),"density")
+        scale_is_126=scaled(shell("settings","get","system","font_scale"),SCALE)
+        result["fixed600_device"]={"size":actual_size,"density":dpi,"exact_system_font":scale_is_126}
+        need(actual_size=="600x900" and dpi=="160" and scale_is_126,"fixed_display_profile_not_applied")
         result["guest_profiles"].append("600dp@160dpi")
+        stage = "fixed_600dp_observe_same_draft_and_controls"
+        nodes,why=qa.wait_ui(serial,lambda ns:real_visible_controls(ns,DRAFT),tries=12)
+        if nodes is None:
+            try:
+                visible=qa.ui_nodes(serial)
+                signature=["Open chat history and menu","Attach file","Send"]
+                result["fixed600_control_flags"]={label:qa.only_control(visible,label) is not None for label in signature}
+                result["fixed600_control_flags"]["exact_draft"]=qa.composer(visible,DRAFT) is not None
+                result["fixed600_control_flags"]["empty_composer"]=qa.composer(visible) is not None
+                result["fixed600_control_flags"]["normal_mode"]=qa.own_text(visible,"Normal chat")
+                result["fixed600_control_flags"]["home"]=qa.only_control(visible,qa.APP_HOME) is not None
+                if result["fixed600_control_flags"]["normal_mode"]:
+                    path=Path(out)/"large-text-wide.png"
+                    qa.bounded_screen(serial,path)
+                    if path.is_file():result["wide_screenshot"]=qa.evidence(path,Path(out))
+            except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError):pass
+            result["fixed600_wait_status"]=why
+            raise ValueError("same_draft_or_control_not_observed")
         try:
             path=Path(out)/"large-text-wide.png"
             qa.bounded_screen(serial,path)
@@ -153,7 +173,10 @@ def scenario(serial, out, smoke):
         result["checks"].append("same actual draft and named controls visible at 600dp with 126% configured")
         result["status"]="PASS"
     except (ValueError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
-        result.update(status="PARTIAL" if result["checks"] else "BLOCKED", failure_stage=stage, reason=type(exc).__name__)
+        # Only release fixed classifier labels from this controlled guest.
+        known={"fixed_display_profile_not_applied","same_draft_or_control_not_observed"}
+        result.update(status="PARTIAL" if result["checks"] else "BLOCKED", failure_stage=stage,
+            reason=str(exc) if isinstance(exc,ValueError) and str(exc) in known else type(exc).__name__)
     finally:
         if changed:
             try:
