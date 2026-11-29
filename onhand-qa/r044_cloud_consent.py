@@ -40,10 +40,24 @@ def cloud_input(ns,value=None):
 def cloud_scene(ns):
     return (qa.only_control(ns,TITLE) is not None and not qa.own_text(ns,REVIEW)
           and (qa.own_text(ns,"Choose provider and model") or any(t=="OpenAI · "+MODEL for t in names(ns))))
+def return_candidates(nodes):
+    # Exact r044 CloudChatPanel.java gives the Local chat button and API
+    # manager a common direct header. MainActivity has a second Local chat
+    # control with the same caption elsewhere; it is not a valid match here.
+    valid=[]
+    for n in own(nodes):
+        if n.get("class")!="android.widget.LinearLayout":continue
+        children=[c for c in n if c.tag=="node" and c.get("package")==q.PACKAGE]
+        if len(children)!=2:continue
+        if qa.only_control(children,TITLE) is not None:
+            point=qa.only_control(children,"Local chat")
+            if point is not None:valid.append(point)
+    return valid
+
 def return_toggle(nodes):
     if not cloud_scene(nodes) or cloud_input(nodes,CLOUD) is None:return None
-    possible={p for label in ("Local chat",HEADER_CLOUD) if (p:=qa.only_control(nodes,label)) is not None}
-    return possible.pop() if len(possible)==1 else None
+    c=return_candidates(nodes)
+    return c[0] if len(c)==1 else None
 
 def clear_remember(nodes):
     s=[n for n in own(nodes) if n.get("class")=="android.widget.CheckBox" and n.get("text")==REMEMBER]
@@ -166,7 +180,7 @@ def read_scene():
         ns=see(return_toggle,"exact_cloud_header_switch_not_visible")
         # Activity's header cloud switch toggles both modes. Depending on refresh, its
         # content description can still be the exact previously observed entry caption.
-        receipt["return_control_labeled_local"]=qa.only_control(ns,"Local chat") is not None
+        receipt["return_control_bound_to_api_manager_header"]=True
         qa.tap(S,return_toggle(ns))
         see(lambda z:home(z) and qa.composer(z,LOCAL) and CLOUD not in "\n".join(names(z)),"local_draft_not_preserved_after_explicit_toggle")
         offline()
@@ -183,7 +197,8 @@ def read_scene():
             receipt["recovery"]["cloud_known_panel"]=bool(cloud(nn))
             receipt["recovery"]["cloud_initial_instruction_present"]=qa.own_text(nn,"Choose provider and model")
             receipt["recovery"]["local_return_action_visible"]=qa.only_control(nn,"Local chat") is not None
-            receipt["recovery"]["original_header_switch_visible"]=qa.only_control(nn,"Cloud AI · external API") is not None
+            receipt["recovery"]["api_header_sibling_match_count"]=len(return_candidates(nn))
+            receipt["recovery"]["all_exact_local_label_count"]=sum("Local chat" in (n.get("text"),n.get("content-desc")) for n in own(nn))
             receipt["recovery"]["api_manager_action_visible"]=qa.only_control(nn,TITLE) is not None
             receipt["recovery"]["explicit_blank_cloud_composer"]=cloud_input(nn) is not None
             receipt["recovery"]["regular_blank_composer"]=qa.composer(nn) is not None

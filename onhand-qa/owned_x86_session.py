@@ -200,13 +200,12 @@ def read_completed_transcript(serial, is_current_chat, receipt, phase, expected=
 
 
 def actual_generating_stop(nodes):
-    # UI atomically disables the composer and header while inference is busy.
-    # Idle layout helpers intentionally reject disabled fields and cannot be used here.
-    if not qa.own_text(nodes,"Normal chat"):return None
-    disabled=[x for x in nodes if x.get("package")==q.PACKAGE and x.get("class")=="android.widget.EditText"
-              and x.get("enabled")=="false" and x.get("text","") in ("","Message…","Message...")]
-    return qa.only_control(nodes,"Stop") if len(disabled)==1 else None
-
+    # The exact local Send action was already bound before polling; the app
+    # owns one active labeled Stop. Android can omit disabled edit controls
+    # in accessibility dumps, so don't use one as a precondition.
+    if any(n.get("package")==q.PACKAGE and "API manager" in (n.get("text"),n.get("content-desc"))
+        for n in nodes):return None
+    return qa.only_control(nodes,"Stop")
 
 def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     def seen(f, reason, tries=9):
@@ -284,13 +283,23 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     need(after_edit is not None,"original completed reply not observed after edit cancel")
     receipt["followup"]["edited_original_then_cancel_preserved_digest"]=True
     verify_offline()
-    stopped_prompt="In a distant garden a girl saw the tall oak tree."
+    stopped_prompt="In a distant garden a girl found a paper map. "+("On the map there was a little path by the old oak tree. "*16).strip()
     ns=seen(empty_chat,"ordinary draft absent after canceled edit")
     qa.tap(serial,qa.composer(ns));q.adb("-s",serial,"shell","input","text",stopped_prompt.replace(" ","%s"))
     ns=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt) and qa.only_control(n,"Send"),
             "known stop-test prompt not ready")
     qa.tap(serial,qa.only_control(ns,"Send"))
-    pending,_=qa.wait_ui(serial,lambda n:selected(n) and actual_generating_stop(n),tries=10)
+    census={"own_stop_label_seen":False,"eligible_stop_seen":False,"busy_normal_bar_seen":False,"disabled_own_editor_seen":False}
+    def census_stop(ns):
+        own=[n for n in ns if n.get("package")==q.PACKAGE]
+        stop=actual_generating_stop(own)
+        census["own_stop_label_seen"] |= any("Stop" in (n.get("text"),n.get("content-desc")) for n in own)
+        census["eligible_stop_seen"] |= bool(stop)
+        census["busy_normal_bar_seen"] |= qa.own_text(own,"Normal chat")
+        census["disabled_own_editor_seen"] |= any(n.get("class")=="android.widget.EditText" and n.get("enabled")=="false" for n in own)
+        return stop
+    pending,_=qa.wait_ui(serial,census_stop,tries=8)
+    receipt["followup"]["bounded_busy_control_census"]=census
     receipt["followup"]["exact_stop_seen_while_generating"]=pending is not None
     if pending is None:
         receipt["followup"]["stop"]="NOT_OBSERVED"
