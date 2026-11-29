@@ -1510,4 +1510,5 @@
     <string name="deep_session_size_short">ファイルが短すぎるため復元できません</string>
     <string name="deep_session_size_large">確認可能なサイズを超過・保存済みコピーを保持</string>
     <string name="deep_session_read_failed">選択したセッションを読み取るか認証できません。保存済みコピーは保持されます。</string>
+    <string name="deep_session_review_changed">確認した保存済みコピーを再認証できませんでした。もう一度選択してください。保存済みコピーは保持されます。</string>
 </resources>

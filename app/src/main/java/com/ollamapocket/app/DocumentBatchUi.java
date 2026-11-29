@@ -694,11 +694,29 @@ final class DocumentBatchUi {
             }
             confirm(R.string.deep_session_restore,s(R.string.deep_session_restore_notice)+"\n\n"+review,()->{
                 if(!privateUiReady()||!emptyPrivateWorkspace())return;
-                applyPrivateSession(loaded);
+                verifyPrivateRestore(loaded);
             });
         },error->{
             if(cancelRequested){status.setText(R.string.batch_stopped);return;}
             status.setText(R.string.deep_session_read_failed);toast(R.string.deep_session_read_failed);
+        });
+    }
+    /** Recheck the exact authenticated revision after the user's review, before publishing it.
+     * No write, inference or reward access occurs. Future updates still use revision CAS. */
+    private void verifyPrivateRestore(LoadedPrivateSession loaded){
+        if(!privateUiReady()||!emptyPrivateWorkspace()||!model.equals(loaded.value.reports.published.model))return;
+        status.setText(R.string.deep_session_restore);
+        work((lease,screen,main)->{
+            check();
+            DeepSessionCheckpointStore store=DeepSessionAndroidStorage.open(owner,loaded.id,false);
+            store.verifyReviewed(loaded.revision);
+            check();return loaded;
+        },verified->{
+            if(cancelRequested||!privateUiReady()||!emptyPrivateWorkspace())return;
+            applyPrivateSession(verified);
+        },error->{
+            if(cancelRequested){status.setText(R.string.batch_stopped);return;}
+            status.setText(R.string.deep_session_review_changed);toast(R.string.deep_session_review_changed);
         });
     }
     /** Only a reviewed, authenticated and decoded terminal snapshot can reach this method. */

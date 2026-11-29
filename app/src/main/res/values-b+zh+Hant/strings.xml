@@ -1510,4 +1510,5 @@
     <string name="deep_session_size_short">檔案過短，無法還原</string>
     <string name="deep_session_size_large">檔案超過審查大小限制，已保留</string>
     <string name="deep_session_read_failed">無法讀取或驗證選取的工作階段。已儲存的副本保持不變。</string>
+    <string name="deep_session_review_changed">無法重新驗證已確認的儲存副本。請重新選取。現有儲存副本保持不變。</string>
 </resources>

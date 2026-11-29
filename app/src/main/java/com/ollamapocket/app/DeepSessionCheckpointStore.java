@@ -82,6 +82,12 @@ final class DeepSessionCheckpointStore {
             return sealed==null?null:new Snapshot(DeepSessionCheckpointCipher.open(key,workspace,sealed),digest(sealed));
         });
     }
+    /** Reauthenticate the exact reviewed copy without publishing plaintext or mutating storage. */
+    void verifyReviewed(byte[] expected)throws Exception{
+        byte[] revision=revisionCopy(expected);
+        if(revision==null)throw new IllegalArgumentException("Review required for restore");
+        locked(()->{requireRevision(revision);return null;});
+    }
     /** Never truncate the committed file. No non-atomic fallback. On an uncertain post-move error, reread before retrying. */
     byte[] write(byte[] expected,byte[] payload)throws Exception{
         byte[] revision=revisionCopy(expected);

@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r019-session-metadata-candidate",
+  "revision": "F12-file-intake-r020-reviewed-restore-recheck-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "74af4159fc2bbf67e41334b76c17f27711f633e6",
+  "priorCandidate": "d9f60b561b0fff55033ac5c1ba1066a7b143ee32",
   "modules": [
     {
       "stage": "A-text",
@@ -185,5 +185,5 @@
       "sha": "55c1ad0f17fd05befe18816286a3d206df5bd902"
     }
   ],
-  "reason": "Preserve r018; integrate AU newest-modified metadata with full opaque ID, localized modified time and file size, explicit size-unverified/too-short/oversized states, read failure message and refusal of unavailable operations. Exact reviewed discard and authenticated restore unchanged. AU extended existing host fixture 43/43 PASS, tested blobs matched. Six labels across five locales and exact source guards/scope. Combined CI, actual Android UI/process death and independent review NOT_RUN. r017 validation currently required before promotion of subsequent candidates."
+  "reason": "r017 exact FAST 46205927777/FULL 46205927798 all six required jobs passed; official promotion verified. Preserve r018/r019 candidates. Add AV same-revision authenticated restore recheck after explicit user review; missing, changed, tampered or wrong-key data fails closed. Extended existing host store fixture actual 51/51 PASS, tested blobs verified against the local fixture before upload. Android compilation, full candidate CI and physical process-death tests NOT_RUN; no new inference, entitlement or storage mutation."
 }

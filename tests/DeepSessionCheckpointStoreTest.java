@@ -29,12 +29,18 @@ public final class DeepSessionCheckpointStoreTest {
         try{
             DeepSessionCheckpointStore store=new DeepSessionCheckpointStore(root.toFile(),ID,key);
             check(store.read()==null);
+            reject(()->store.verifyReviewed(null));
+            reject(()->store.verifyReviewed(new byte[31]));
+            reject(()->store.verifyReviewed(new byte[32]));
             byte[] first=store.write(null,one);
             check(first.length==32);
             check(!Arrays.equals(one,Files.readAllBytes(file)));
             DeepSessionCheckpointStore reopened=new DeepSessionCheckpointStore(root.toFile(),ID,key);
             DeepSessionCheckpointStore.Snapshot snapshot=reopened.read();
             check(Arrays.equals(one,snapshot.payload()));check(Arrays.equals(first,snapshot.revision()));
+            byte[] beforeReview=Files.readAllBytes(file);
+            reopened.verifyReviewed(snapshot.revision());
+            check(Arrays.equals(beforeReview,Files.readAllBytes(file)));
             byte[] mutable=snapshot.payload();mutable[0]^=1;check(Arrays.equals(one,snapshot.payload()));
             reject(()->reopened.write(null,two));
             reject(()->reopened.write(first,new byte[0]));
@@ -42,25 +48,36 @@ public final class DeepSessionCheckpointStoreTest {
             check(Arrays.equals(one,reopened.read().payload()));
             byte[] next=reopened.write(first,two);
             check(!Arrays.equals(first,next));check(Arrays.equals(two,store.read().payload()));
+            reject(()->store.verifyReviewed(first));
+            store.verifyReviewed(next);check(Arrays.equals(next,store.read().revision()));
             reject(()->store.write(first,one));reject(()->store.delete(first));reject(()->store.delete(null));
             check(Arrays.equals(two,reopened.read().payload()));
             DeepSessionCheckpointStore bad=new DeepSessionCheckpointStore(root.toFile(),ID,wrong);
+            reject(()->bad.verifyReviewed(next));
             reject(bad::read);reject(()->bad.write(next,one));reject(()->bad.delete(next));
             Files.copy(file,other);
             DeepSessionCheckpointStore foreign=new DeepSessionCheckpointStore(root.toFile(),OTHER,key);
+            reject(()->foreign.verifyReviewed(next));
             reject(foreign::read);Files.delete(other);
             Path abandoned=Files.createTempFile(root,"checkpoint-",".tmp");Files.write(abandoned,new byte[]{1,2,3});
             check(Arrays.equals(two,store.read().payload()));
             try(FileChannel channel=FileChannel.open(root.resolve("checkpoint.lock"),StandardOpenOption.WRITE);FileLock lock=channel.lock()){
+                reject(()->store.verifyReviewed(next));
                 reject(store::read);reject(()->store.write(next,one));
             }
             check(Arrays.equals(next,store.read().revision()));
             byte[] valid=Files.readAllBytes(file),tampered=valid.clone();tampered[tampered.length-1]^=1;
             Files.write(file,tampered);reject(store::read);reject(()->store.write(next,one));
+            reject(()->store.verifyReviewed(next));
+            byte[] alteredDigest=java.security.MessageDigest.getInstance("SHA-256").digest(tampered);
+            reject(()->store.verifyReviewed(alteredDigest));
             check(Arrays.equals(tampered,Files.readAllBytes(file)));
-            Files.write(file,valid);store.delete(next);check(reopened.read()==null);
+            Files.write(file,valid);store.verifyReviewed(next);check(Arrays.equals(valid,Files.readAllBytes(file)));
+            store.delete(next);check(reopened.read()==null);
+            reject(()->store.verifyReviewed(next));
             reject(()->store.delete(next));reject(()->store.write(next,one));
             Path target=root.resolve("outside.bin");Files.write(target,one);Files.createSymbolicLink(file,target);
+            reject(()->store.verifyReviewed(next));
             reject(store::read);reject(()->store.write(null,two));check(Arrays.equals(one,Files.readAllBytes(target)));
             Files.delete(file);Files.delete(target);
             reject(()->new DeepSessionCheckpointStore(root.toFile(),"../escape",key));

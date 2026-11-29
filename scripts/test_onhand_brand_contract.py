@@ -185,6 +185,12 @@ assert "DeepSessionPayload.decode(payload)" in restore_private
 assert "R.string.deep_session_read_failed" in restore_private
 assert "if(!model.equals(published.model))" in restore_private
 assert "confirm(R.string.deep_session_restore," in restore_private
+assert "verifyPrivateRestore(loaded)" in restore_private
+verified_restore=deep_batch.split("private void verifyPrivateRestore(",1)[1].split("private void applyPrivateSession(",1)[0]
+assert "DeepSessionAndroidStorage.open(owner,loaded.id,false)" in verified_restore
+assert verified_restore.index("store.verifyReviewed(loaded.revision)") < verified_restore.index("applyPrivateSession(verified)")
+assert "cancelRequested||!privateUiReady()||!emptyPrivateWorkspace()" in verified_restore
+assert "store.write(" not in verified_restore and "discardReviewed(" not in verified_restore
 assert "if(!privateUiReady()||!emptyPrivateWorkspace())return;" in restore_private
 assert "resumeCheckpoint=extra==null?null:extra.result" in restore_private
 assert "followSession=loaded.value.dialogue" in restore_private
@@ -200,7 +206,7 @@ assert "savedSessionId=" not in staging_private and "store.write(" not in stagin
 assert "cleanupStaging=button(panel,R.string.deep_session_cleanup,this::browseOrphanStaging)" in deep_batch
 
 session_keys=set(re.findall(r"R\.string\.(deep_session_[a-z_]+)",main+deep_batch))
-assert len(session_keys)==35
+assert len(session_keys)==36
 for locale in ("values","values-ko","values-ja","values-b+zh+Hans","values-b+zh+Hant"):
     strings=ET.parse(res/locale/"strings.xml").getroot().findall("string")
     names=[e.get("name") for e in strings if e.get("name","").startswith("deep_session_")]
