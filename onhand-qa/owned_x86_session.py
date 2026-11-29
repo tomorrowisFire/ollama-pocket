@@ -10,32 +10,69 @@ def need(c,msg):
 SYNTHETIC_FRAGMENT = qa.SYNTHETIC_TEXT
 PLAIN = "Once upon a time."
 ORIGINAL_SIGNED = "46dbd0203e1609237d43a212f19d3de608102449ae52e2c2f1015e3c033a17d6"
+PROMPTS=(PLAIN,"The little dog opened a door.","At night a small bird found a blue box.")
+
 def completed_visible_answer(nodes):
-    """Read only the actual own-package completed assistant bubble, never raw prefs."""
+    """Select newest visible own-package completed footer by exact associated row."""
     own=[n for n in nodes if n.get("package")==q.PACKAGE]
     parent={child:node for node in own for child in node if child.tag=="node"}
-    markers=[n for n in own if n.get("content-desc")=="Regenerate" and n.get("enabled")=="true"]
-    if len(markers)!=1 or qa.composer(own) is None:return None
+    if qa.composer(own) is None or qa.only_control(own,"Stop") is not None:return None
+    markers=[n for n in own if n.get("content-desc")=="Regenerate" and n.get("enabled")=="true" and n.get("clickable")=="true"]
     actions={"Regenerate","Read aloud","Copy answer"}
-    def label(n):
-        return n.get("content-desc") or n.get("text","")
-    cur=markers[0]
-    for _ in range(5):
-        cur=parent.get(cur)
-        if cur is None:break
-        items=[n for n in cur.iter("node") if n.get("package")==q.PACKAGE]
-        if any(n.get("content-desc")=="Edit question" for n in items):break
-        if not actions.issubset({label(n) for n in items}):continue
-        lines=[]
-        for item in items:
-            if item.get("package")!=q.PACKAGE or item.get("class")!="android.widget.TextView":continue
-            text=item.get("text","").strip()
-            if text.startswith("OnHand AI\n"):text=text.split("\n",1)[1].strip()
-            if text not in ("","OnHand AI","Generating…") and text not in actions:lines.append(text)
-        combined="\n".join(lines)
-        if combined and combined!=SYNTHETIC_FRAGMENT and 0<len(combined)<=20000:
-            return {"sha256":hashlib.sha256(combined.encode()).hexdigest(),"visible_chars":len(combined)}
-    return None
+    def label(n):return n.get("content-desc") or n.get("text","")
+    valid=[]
+    for marker in markers:
+        rect=qa.rect_of(marker)
+        if not rect or rect[2]<=rect[0] or rect[3]<=rect[1]:continue
+        cur=marker
+        for _ in range(5):
+            cur=parent.get(cur)
+            if cur is None:break
+            items=[n for n in cur.iter("node") if n.get("package")==q.PACKAGE]
+            if sum(label(n)=="Regenerate" for n in items)!=1 or any(label(n)=="Edit question" for n in items):break
+            if not actions.issubset({label(n) for n in items}):continue
+            lines=[]
+            for item in items:
+                if item.get("class")!="android.widget.TextView":continue
+                text=item.get("text","").strip()
+                if text.startswith("OnHand AI\n"):text=text.split("\n",1)[1].strip()
+                if text not in ("","OnHand AI","Generating…") and text not in actions:lines.append(text)
+            combined="\n".join(lines)
+            if combined and combined not in (*PROMPTS,SYNTHETIC_FRAGMENT) and 0<len(combined)<=20000:
+                valid.append((rect[1]+rect[3],{"sha256":hashlib.sha256(combined.encode()).hexdigest(),"visible_chars":len(combined)}))
+                break
+    valid.sort(key=lambda x:x[0],reverse=True)
+    return valid[0][1] if valid and (len(valid)==1 or valid[0][0]>valid[1][0]) else None
+
+
+def user_messages(nodes):
+    own=[n for n in nodes if n.get("package")==q.PACKAGE]
+    parent={child:node for node in own for child in node if child.tag=="node"}
+    found=set()
+    for node in own:
+        text=node.get("text","")
+        if text not in PROMPTS or node.get("class")!="android.widget.TextView":continue
+        wrapper=parent.get(node)
+        if wrapper is not None and sum(1 for x in wrapper.iter("node") if x.get("package")==q.PACKAGE and
+            x.get("content-desc")=="Edit question" and x.get("enabled")=="true")==1:
+            found.add(text)
+    return found
+
+
+def history_prompt_scan(serial, is_current_chat, expected, n=30):
+    found=set()
+    for _ in range(n):
+        ns=qa.ui_nodes(serial)
+        if not is_current_chat(ns):return found
+        found.update(user_messages(ns))
+        if set(expected).issubset(found):return found
+        bounds=transcript_scroll_point(ns)
+        if bounds is None:return found
+        x1,y1,x2,y2=bounds; x=x1+(x2-x1)*9//10
+        q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+(y2-y1)*2//10),
+              str(x),str(y1+(y2-y1)*8//10),"320",timeout=7)
+        time.sleep(.35)
+    return found
 
 
 def failure_only_actual_owned_control(serial, tag, verify_offline):
@@ -105,7 +142,7 @@ def transcript_scroll_point(nodes):
     return candidates[0] if len(candidates)==1 else None
 
 
-def read_completed_transcript(serial, is_current_chat, receipt, phase, expected=None):
+def read_completed_transcript(serial, is_current_chat, receipt, phase, expected=None, exclude=()):
     gestures=0
     evidence={"bounded_own_chat_scrolls":0,"actual_latest_button_taps":0}
     receipt[phase+"_navigation"]=evidence
@@ -114,7 +151,7 @@ def read_completed_transcript(serial, is_current_chat, receipt, phase, expected=
             ns=qa.ui_nodes(serial)
             if is_current_chat(ns):
                 answer=completed_visible_answer(ns)
-                if answer is not None and (expected is None or answer==expected):
+                if answer is not None and answer["sha256"] not in exclude and (expected is None or answer==expected):
                     return answer
                 is_pending=qa.only_control(ns,"Stop") is not None
                 if not is_pending and qa.composer(ns) is not None and gestures<7:
@@ -158,15 +195,24 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     qa.tap(serial,qa.only_control(approved,"OK") or qa.only_control(approved,"Ok"))
     home=seen(lambda ns:selected(ns) and not reviewed(ns) and qa.composer(ns) is not None,"explicit removal did not show empty own composer")
     receipt["explicit_file_excerpt_removed"]=True
-    qa.tap(serial,qa.composer(home))
-    q.adb("-s",serial,"shell","input","text","Once%supon%sa%stime.")
-    prompt=seen(lambda ns:selected(ns) and staged(ns) and qa.only_control(ns,"Send") is not None,"exact plain synthetic question or Send absent")
-    qa.tap(serial,qa.only_control(prompt,"Send"))
     def correct_chat(ns):
-        return selected(ns) and qa.own_text(ns,"Normal chat") and qa.only_control(ns,qa.APP_HOME) is not None and not staged(ns)
-    witness=read_completed_transcript(serial,correct_chat,receipt,"after_send")
-    need(witness is not None,"actual completed assistant answer not observed")
-    receipt["visible_reply"]=witness
+        return selected(ns) and qa.own_text(ns,"Normal chat") and qa.only_control(ns,qa.APP_HOME) is not None
+    def empty_chat(ns):
+        return correct_chat(ns) and qa.composer(ns) is not None
+    receipt["completed_turns"]=[]
+    previous=set()
+    for index, phrase in enumerate(PROMPTS,1):
+        verify_offline()
+        empty=seen(empty_chat,"plain composer before next turn absent")
+        qa.tap(serial,qa.composer(empty))
+        q.adb("-s",serial,"shell","input","text",phrase.replace(" ","%s"))
+        prompt=seen(lambda ns:correct_chat(ns) and qa.composer(ns,phrase) and qa.only_control(ns,"Send"),
+                    "exact plain synthetic question or Send absent")
+        qa.tap(serial,qa.only_control(prompt,"Send"))
+        witness=read_completed_transcript(serial,empty_chat,receipt,f"turn_{index}_send",exclude=previous)
+        need(witness is not None,"actual completed assistant answer distinct from previous not observed")
+        previous.add(witness["sha256"])
+        receipt["completed_turns"].append({"turn":index,"prompt_sha256":hashlib.sha256(phrase.encode()).hexdigest(),"visible_reply":witness})
     verify_offline()
     pid_before=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
     need(re.fullmatch(r"[1-9]\d{0,6}",pid_before) is not None,"cold launch requires exact prior process")
@@ -175,9 +221,12 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     pid_after=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
     need(re.fullmatch(r"[1-9]\d{0,6}",pid_after) is not None and pid_after!=pid_before,"cold launch did not create new app process")
     receipt["cold_verified_new_process"]=True
-    cold=read_completed_transcript(serial,correct_chat,receipt,"after_restart",expected=witness)
+    cold=read_completed_transcript(serial,empty_chat,receipt,"after_restart",expected=witness)
     need(cold is not None,"actual cold view did not reproduce answer digest")
     receipt["after_cold"]=cold
+    found=history_prompt_scan(serial,empty_chat,PROMPTS)
+    receipt["cold_exact_user_rows"]=[i for i,p in enumerate(PROMPTS,1) if p in found]
+    need(set(PROMPTS).issubset(found),"three known completed user rows not confirmed cold")
     verify_offline()
     receipt["status"]="PASS"
 
@@ -236,7 +285,8 @@ def main():
                    "explicit Remove attachment menu absent":"explicit_remove_menu",
                    "explicit removal did not show empty own composer":"explicit_remove_effect",
                    "exact plain synthetic question or Send absent":"plain_prompt_control",
-                   "actual completed assistant answer not observed":"assistant_completion",
+                   "actual completed assistant answer distinct from previous not observed":"assistant_completion",
+                   "three known completed user rows not confirmed cold":"cold_transcript_user_rows",
                    "cold launch failed":"cold_launch",
                    "actual cold view did not reproduce answer digest":"cold_answer",
                    "offline no longer verified":"offline_lock"}
