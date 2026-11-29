@@ -31,12 +31,15 @@ final class ProjectReportHandoff {
         org.json.JSONObject root=new org.json.JSONObject(full);
         org.json.JSONArray rows=root.getJSONArray("notes");
         java.util.List<String> generated=new java.util.ArrayList<>();
-        int total=0;
+        int total=0,citedTotal=0;
         for(int i=0;i<rows.length();i++){
             org.json.JSONObject row=rows.getJSONObject(i);
             String value=row.isNull("note")?null:row.getString("note");
             generated.add(value);
-            if(value!=null)total++;
+            if(value!=null){
+                total++;
+                if(row.optBoolean("referenced_in_synthesis",false))citedTotal++;
+            }
             row.put("note",org.json.JSONObject.NULL);
             row.put("generated_note_included",false);
         }
@@ -47,23 +50,29 @@ final class ProjectReportHandoff {
         root.put("kind","ONHAND_COMPACT_DOCUMENT_REPORT")
             .put("complete_report",false).put("full_report_sha256_utf8",hex.toString())
             .put("raw_source_excerpts_included",false).put("generated_notes_total",total)
-            .put("generated_notes_included",0).put("generated_notes_omitted",total);
-        // The metadata alone must fit. Preserve every row and never crop a string or the JSON.
-        // Reserve room for final count changes, even at the 80-unit limit.
-        int length=root.toString().length(),included=0;
+            .put("generated_notes_included",0).put("generated_notes_omitted",total)
+            .put("cited_generated_notes_total",citedTotal).put("cited_generated_notes_included",0);
+        // Retain the source ledger in its original order, but allocate the limited
+        // note budget to synthesis-cited excerpts before uncited excerpts.
+        // This prioritizes evidence links, not verification of the generated claims.
+        int length=root.toString().length(),included=0,citedIncluded=0;
         if(length>ProjectLibrary.MAX_TEXT)throw new TooLarge();
-        for(int i=0;i<rows.length();i++){
+        for(int pass=0;pass<2;pass++)for(int i=0;i<rows.length();i++){
             String value=generated.get(i);
             if(value==null)continue;
             org.json.JSONObject row=rows.getJSONObject(i);
+            boolean cited=row.optBoolean("referenced_in_synthesis",false);
+            if(cited!=(pass==0))continue;
             int before=row.toString().length();
             row.put("note",value).put("generated_note_included",true);
             int delta=row.toString().length()-before;
             if((long)length+delta+16<=ProjectLibrary.MAX_TEXT){
                 included++;length+=delta;
+                if(cited)citedIncluded++;
             }else row.put("note",org.json.JSONObject.NULL).put("generated_note_included",false);
         }
-        root.put("generated_notes_included",included).put("generated_notes_omitted",total-included);
+        root.put("generated_notes_included",included).put("generated_notes_omitted",total-included)
+            .put("cited_generated_notes_included",citedIncluded);
         return new ProjectReportHandoff(root.toString(),report.result.status.name());
     }
     /** Preserve the portable retained-turn ledger exactly whenever it fits. */

@@ -63,10 +63,21 @@ public final class ProjectReportHandoffTest {
         }
         ok(included>0&&included<allNotes.size()&&reduced.getInt("generated_notes_included")==included);
         ok(reduced.getInt("generated_notes_omitted")==allNotes.size()-included);
+        ok(reduced.getInt("cited_generated_notes_total")==2);
+        ok(reduced.getInt("cited_generated_notes_included")==2);
+        int citedIncluded=0,uncitedOmitted=0;
+        for(int i=0;i<allNotes.size();i++){
+            JSONObject row=reduced.getJSONArray("notes").getJSONObject(i);
+            if(row.optBoolean("referenced_in_synthesis",false)&&row.getBoolean("generated_note_included"))citedIncluded++;
+            if(!row.optBoolean("referenced_in_synthesis",false)&&!row.getBoolean("generated_note_included"))uncitedOmitted++;
+        }
+        ok(citedIncluded==2&&uncitedOmitted>0);
+        ok(reduced.getJSONArray("notes").getJSONObject(allNotes.size()-1).getBoolean("generated_note_included"));
         ok(ProjectReportHandoff.compactOf(large).json.equals(compact.json));
         JSONObject compactStopped=new JSONObject(ProjectReportHandoff.compactOf(stopped).json);
         ok(compactStopped.getString("status").equals("STOPPED")&&compactStopped.isNull("synthesis"));
         ok(compactStopped.getInt("generated_notes_total")==0);
+        ok(compactStopped.getInt("cited_generated_notes_total")==0&&compactStopped.getInt("cited_generated_notes_included")==0);
         var dialogue=new DeepFollowUpPolicy.Session(doc);
         try{ProjectReportHandoff.ofDialogue(dialogue);throw new AssertionError("Empty dialogue accepted");}
         catch(IllegalArgumentException expected){n++;}
