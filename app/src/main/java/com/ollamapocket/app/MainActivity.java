@@ -4655,18 +4655,40 @@ public final class MainActivity extends Activity {
         if(draft.trim().isEmpty()){forgetLastAttachment();return false;}
         return (loadedHistoryScope.equals(lastAttachmentScope)&&lastAttachmentLength>0)||draft.contains("[Attached file excerpt: ");
     }
+    private boolean hasAvailableAttachmentModel(){
+        return currentModel!=null&&!currentModel.isEmpty()&&knownModels.contains(currentModel);
+    }
+    private boolean ownsReviewedAttachmentScope(String scope){
+        return foreground&&!isFinishing()&&!isDestroyed()&&!guestOnly&&!cloudMode&&!deepMode
+            &&activeTab==0&&historyReadable&&ownsLoadedScope()&&scope.equals(loadedHistoryScope)
+            &&hasAvailableAttachmentModel();
+    }
+    private boolean canUseReviewedAttachment(String scope){
+        return ownsReviewedAttachmentScope(scope)&&!isUiBusy();
+    }
     private void pickChatAttachment(){
         if(guestOnly||cloudMode||isUiBusy()||!historyReadable||!ownsLoadedScope()){toast(getString(R.string.busy));return;}
         if(deepMode){chooseDocumentBatch(loadedHistoryScope);return;}
         final String scope=loadedHistoryScope;
         // A plain local preview does not need inference or a model-bound draft.
-        if(currentModel.isEmpty()){
-            if(foreground&&activeTab==0)chooseAttachmentRange(scope);
+        if(!hasAvailableAttachmentModel()){
+            if(foreground&&activeTab==0){
+                // A formerly installed model can disappear while its local draft still has a reviewed excerpt.
+                if(!canRemoveLastAttachment())chooseAttachmentRange(scope);
+                else {
+                    AlertDialog unavailable=new AlertDialog.Builder(this).setTitle(R.string.attachment_pick)
+                        .setItems(new String[]{getString(R.string.attachment_select_range),getString(R.string.attachment_remove_last)},(d,w)->{
+                            if(w==0)chooseAttachmentRange(scope);else if(w==1)removeLastAttachment();
+                        }).setNegativeButton(R.string.cancel,null).show();
+                    WorkbenchWindow.fitCompact(this,unavailable);
+                }
+            }
             return;
         }
         String[] items=canRemoveLastAttachment()?new String[]{getString(R.string.attachment_select_range),getString(R.string.chat_mode_deep),getString(R.string.attachment_ocr),getString(R.string.integration_vision),getString(R.string.attachment_remove_last)}:
             new String[]{getString(R.string.attachment_select_range),getString(R.string.chat_mode_deep),getString(R.string.attachment_ocr),getString(R.string.integration_vision)};
         AlertDialog chooser=new AlertDialog.Builder(this).setTitle(R.string.attachment_pick).setItems(items,(d,w)->{
+            if(w>=1&&w<=3&&!canUseReviewedAttachment(scope)){toast(getString(R.string.attachment_scope_changed));return;}
             if(w==0)chooseAttachmentRange(scope);else if(w==1)chooseDocumentBatch(scope);else if(w==2)chooseAttachmentOcr(scope);
             else if(w==3){if(scope.equals(loadedHistoryScope)&&ownsLoadedScope())pickVisionForAutomation();}
             else if(w==4)removeLastAttachment();
@@ -4917,7 +4939,7 @@ public final class MainActivity extends Activity {
             }
         }
         if(preview.partial)margin(text(getString(R.string.attachment_partial),12,MUTED,true),panel,0,6);
-        if (currentModel.isEmpty()){
+        if (!hasAvailableAttachmentModel()){
             margin(text(getString(R.string.need_model),12,MUTED,false),panel,0,6);
             TextView readOnly=text(preview.text,14,WHITE,false);
             readOnly.setTextIsSelectable(false);
@@ -4946,26 +4968,26 @@ public final class MainActivity extends Activity {
         dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         WorkbenchWindow.fit(this,dialog);
         saveKnowledge.setOnClickListener(v->{
-            if(!foreground||guestOnly||attachmentPreviewDialog!=dialog||isUiBusy()||cloudMode||activeTab!=0||!ownsLoadedScope()||!scope.equals(loadedHistoryScope))return;
+            if(attachmentPreviewDialog!=dialog||!canUseReviewedAttachment(scope))return;
             if(!preview.text.equals(excerpt.getText().toString())){toast(getString(R.string.knowledge_import_edited));return;}
             dialog.dismiss();if(voice!=null)voice.cancel();
-            knowledgeWorkspaceUi=new KnowledgeWorkspaceUi(this,()->foreground&&!guestOnly&&!cloudMode&&activeTab==0&&ownsLoadedScope()&&scope.equals(loadedHistoryScope));
+            knowledgeWorkspaceUi=new KnowledgeWorkspaceUi(this,()->ownsReviewedAttachmentScope(scope));
             knowledgeWorkspaceUi.open(preview);
         });
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
-            if(isUiBusy()||cloudMode||!ownsLoadedScope()||!scope.equals(loadedHistoryScope))return;
+            if(!canUseReviewedAttachment(scope))return;
             final String reviewed=excerpt.getText().toString();
             if(reviewed.trim().isEmpty())return;
             AlertDialog copyReview=new AlertDialog.Builder(this).setTitle(R.string.attachment_copy_excerpt).setMessage(R.string.attachment_copy_notice)
                 .setNegativeButton(R.string.cancel,null).setPositiveButton(R.string.ok,(d,w)->{
-                    if(isUiBusy()||cloudMode||!ownsLoadedScope()||!scope.equals(loadedHistoryScope))return;
+                    if(!canUseReviewedAttachment(scope))return;
                     android.content.ClipboardManager cb=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
                     if(cb!=null)cb.setPrimaryClip(SensitiveClipboard.text(preview.sourceName(),preview.sourceName()+"\n"+reviewed));
                 }).show();
             WorkbenchWindow.fitCompact(this,copyReview);
         });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(isUiBusy()||cloudMode||currentModel.isEmpty()||!ownsLoadedScope()||!scope.equals(loadedHistoryScope)||activeTab!=0){
+            if(!canUseReviewedAttachment(scope)){
                 dialog.dismiss();toast(getString(R.string.attachment_scope_changed));return;
             }
             try{

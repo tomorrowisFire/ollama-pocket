@@ -148,16 +148,28 @@ assert "rowItem(heading,close,0,0)" in drawer
 assert "newChatItem.setMinHeight(dp(48))" in drawer
 assert "close.setMinWidth(dp(48))" in drawer
 print('PASS: shared scrollable drawer, plain help, model navigation, dynamic HUD, safe insets')
-# Normal attachment can be previewed locally without a selected model; no new write/share route.
+# Read-only branch makes a fresh selection or a remembered but unavailable tag equally safe.
+preview_presence=src.split("private boolean hasAvailableAttachmentModel(){",1)[1].split("private void pickChatAttachment(){",1)[0]
+assert "currentModel!=null&&!currentModel.isEmpty()&&knownModels.contains(currentModel)" in preview_presence
+assert "ownsReviewedAttachmentScope(scope)&&!isUiBusy()" in preview_presence
+assert "if(w>=1&&w<=3&&!canUseReviewedAttachment(scope))" in src
+assert "!guestOnly&&!cloudMode&&!deepMode" in preview_presence and "&&hasAvailableAttachmentModel()" in preview_presence
 model_free_entry=src.split("private void pickChatAttachment(){",1)[1].split("String[] items=",1)[0]
 assert "guestOnly||cloudMode||isUiBusy()||!historyReadable||!ownsLoadedScope()" in model_free_entry
-assert model_free_entry.index("if(deepMode){chooseDocumentBatch") < model_free_entry.index("if(currentModel.isEmpty())")
-assert "if(foreground&&activeTab==0)chooseAttachmentRange(scope);" in model_free_entry
-model_free_view=src.split("private void showAttachmentPreview(",1)[1].split("margin(text(getString(R.string.attachment_edited_scope)",1)[0]
-assert "if (currentModel.isEmpty())" in model_free_view and "TextView readOnly=text(preview.text" in model_free_view
+assert model_free_entry.index("if(deepMode){chooseDocumentBatch") < model_free_entry.index("if(!hasAvailableAttachmentModel())")
+assert "if(!canRemoveLastAttachment())chooseAttachmentRange(scope);" in model_free_entry
+assert "R.string.attachment_remove_last" in model_free_entry and all(x not in model_free_entry for x in ("R.string.integration_vision","R.string.attachment_ocr"))
+view_actions=src.split("private void showAttachmentPreview(",1)[1].split("private void clearExportRequest(",1)[0]
+model_free_view=view_actions.split("margin(text(getString(R.string.attachment_edited_scope)",1)[0]
+assert "if (!hasAvailableAttachmentModel())" in model_free_view and "TextView readOnly=text(preview.text" in model_free_view
 assert "setTextIsSelectable(false)" in model_free_view and "setSaveEnabled(false)" in model_free_view
 assert "IMPORTANT_FOR_AUTOFILL_NO" in model_free_view and "FLAG_SECURE" in model_free_view and "R.string.close" in model_free_view
-assert all(word not in model_free_view for word in ("attachment_insert", "attachment_copy_excerpt", "knowledgeWorkspaceUi", "saveLocalDraft", "sendChat"))
-model_bound_insert=src.split("private void showAttachmentPreview(",1)[1].split("setPositiveButton(R.string.attachment_insert",1)[1]
-assert "isUiBusy()||cloudMode||currentModel.isEmpty()||!ownsLoadedScope()" in model_bound_insert
+assert all(word not in model_free_view for word in ("attachment_insert","attachment_copy_excerpt","knowledgeWorkspaceUi","saveLocalDraft","sendChat"))
+assert "if(attachmentPreviewDialog!=dialog||!canUseReviewedAttachment(scope))return;" in view_actions
+assert "new KnowledgeWorkspaceUi(this,()->ownsReviewedAttachmentScope(scope))" in view_actions
+review_copy=view_actions.split("setTitle(R.string.attachment_copy_excerpt)",1)[1].split("dialog.getButton(AlertDialog.BUTTON_POSITIVE)",1)[0]
+assert review_copy.index("if(!canUseReviewedAttachment(scope))return;")<review_copy.index("cb.setPrimaryClip(")
+model_bound_insert=view_actions.split("dialog.getButton(AlertDialog.BUTTON_POSITIVE)",1)[1]
+assert model_bound_insert.index("if(!canUseReviewedAttachment(scope)){")<model_bound_insert.index("chatInput.setText(combined)")
 assert "if(deepMode||normalAttachmentPresent())" in model_bound_insert
+print("PASS: local attachment read-only fallback includes stale tags and preserves revalidated model actions")
