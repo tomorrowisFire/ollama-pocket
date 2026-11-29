@@ -16,30 +16,6 @@ concurrency:
   group: onhand-virtual-qa
   cancel-in-progress: false
 jobs:
-  arm-compatibility-preflight:
-    if: github.ref == 'refs/heads/qa/onhand-virtual-evaluation-v1' && github.event.repository.private == false
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 4
-    steps:
-      - name: Observe ARM64 Android runner capabilities only
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = aarch64
-          echo "Host architecture aarch64 confirmed."
-          if [ -c /dev/kvm ]; then echo 'KVM device present'; else echo 'KVM device absent'; fi
-          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          if [ -x "$sdk/emulator/emulator" ]; then
-            file "$sdk/emulator/emulator" | cut -c1-240
-            timeout 12 "$sdk/emulator/emulator" -accel-check || true
-          else
-            echo 'No preinstalled Android emulator executable.'
-          fi
-          if [ -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]; then
-            JAVA_TOOL_OPTIONS=-Djava.net.preferIPv4Stack=true timeout 22 "$sdk/cmdline-tools/latest/bin/sdkmanager" --list > /tmp/arm-android-sdk-list 2>/dev/null || true
-            grep -E 'system-images;android-35;google_apis;arm64-v8a' /tmp/arm-android-sdk-list || true
-          else
-            echo 'No preinstalled sdkmanager.'
-          fi
   virtual-smoke:
     if: github.ref == 'refs/heads/qa/onhand-virtual-evaluation-v1'
     runs-on: ubuntu-24.04
