@@ -7,6 +7,7 @@ from pathlib import Path
 import onhand_qa_session as qa
 import onhand_virtual_eval as q
 from plain_limit_fixture import PREFIX,write
+from observed_limit_event import tap_with_bounded_event
 
 CASES=("833b2c4ffeaabc6087c95c820450923891a1d0c5","ae698f1a2ec0beb35e6cffd34ed0430186ec3763d93ff785e53edd0536929c93")
 S="emulator-5554"
@@ -41,13 +42,32 @@ def probe(out):
         return n
     def home(n,value=None):
         return qa.own_text(n,"Normal chat") and qa.only_control(n,"Attach file") and qa.composer(n,value)
-    def pick(n,name):
+    def pick(n,name,capture=False):
         offline()
         qa.tap(S,qa.only_control(n,"Attach file"))
         dialog=seen(lambda a:qa.own_text(a,"Text / Office / PDF text") and (qa.only_control(a,"OK") or qa.only_control(a,"Ok")),"attachment_dialog_unseen")
         qa.tap(S,qa.only_control(dialog,"OK") or qa.only_control(dialog,"Ok"))
-        ok,why=qa.local_picker_file(S,name)
-        need(ok,"synthetic_exact_picker_failed")
+        if not capture:
+            ok,why=qa.local_picker_file(S,name);need(ok,"synthetic_exact_picker_failed");return None
+        def get_point():
+            local=seen(lambda z:any(x.get("package") in qa.DOC_UI for x in z),"local_confirmed_picker_missing")
+            pt=qa.document_control(local,name)
+            if pt is not None:return pt
+            downloads=qa.document_control(local,"Downloads")
+            if downloads is None:
+                roots=qa.document_control(local,"Show roots") or qa.document_control(local,"Open navigation drawer")
+                need(roots is not None,"picker_local_downloads_not_found");qa.tap(S,roots)
+                local=seen(lambda z:qa.document_control(z,"Downloads") is not None,"picker_downloads_not_found")
+                downloads=qa.document_control(local,"Downloads")
+            qa.tap(S,downloads)
+            local=seen(lambda z:qa.document_control(z,name) is not None,"above_limit_fixture_row_missing")
+            return qa.document_control(local,name)
+        point=get_point()
+        flags=tap_with_bounded_event(S,offline,lambda:qa.tap(S,point))
+        if not flags["exact_pick_attempted"]:
+            qa.tap(S,get_point()) # Unsupported observer, fresh exact picker witness only.
+            flags["fallback_rebound_exact_pick"]=True
+        return flags
     def check_close():
         found=seen(exact_preview,"exact_limit_preview_absent",tries=12)
         need(read_only(found),"exact_limit_preview_not_read_only")
@@ -74,8 +94,9 @@ def probe(out):
         pick(n,rows[0]["name"]); n=check_close()
         receipt["steps"].append("Exact 1048576-byte file appears in read-only preview; closing preserves the unrelated draft")
         st="actual_1mib_plus_one"
-        pick(n,rows[1]["name"])
-        flags={"known_rejection_seen":False,"unexpected_preview_seen":False,"same_draft_seen":False}
+        event=pick(n,rows[1]["name"],True)
+        receipt["bounded_event"]=event
+        flags={"known_rejection_seen":event["known_rejection_seen"],"unexpected_preview_seen":False,"same_draft_seen":False}
         def outcome(nodes):
             flags["known_rejection_seen"]|=qa.own_text(nodes,TOO_LARGE)
             flags["unexpected_preview_seen"]|=qa.own_text(nodes,PREVIEW)
