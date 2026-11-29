@@ -1085,6 +1085,11 @@ final class AutomationUi {
         planNotice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         planNotice.setSaveEnabled(false);
         planNotice.setVisibility(View.GONE);
+        planNotice.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
+            if(planNotice.getVisibility()==View.VISIBLE&&right>left&&bottom>top)
+                planNotice.requestRectangleOnScreen(new android.graphics.Rect(0,0,right-left,bottom-top));
+        });
+        l.addView(planNotice,WorkbenchStyle.row(owner));
         Runnable clearPlanNotice=()->{planNotice.setVisibility(View.GONE);planNotice.setText("");};
         plan.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence text,int start,int count,int after){}
@@ -1095,12 +1100,11 @@ final class AutomationUi {
             if(!busy()){
                 clearPlanNotice.run();
                 showVisualEditor(plan,checkpoint[0],()->{
-                    planNotice.setText(R.string.auto_invalid_plan);
                     planNotice.setVisibility(View.VISIBLE);
+                    planNotice.setText(R.string.auto_invalid_plan);
                 });
             }
         });
-        l.addView(planNotice,WorkbenchStyle.row(owner));
         buttons[9]=button(l,R.string.auto_business_templates,()->{
             if(!busy())showBusinessTemplates(plan);
         });

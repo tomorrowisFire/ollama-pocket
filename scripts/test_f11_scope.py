@@ -266,6 +266,10 @@ R046_BLOBS = {
     "app/src/main/java/com/ollamapocket/app/AutomationUi.java": "7503952c4ce22eb1d282029dd5cfa3284b32c6bd",
 }
 R046_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
+R047_REVISION = "F12-r047-workflow-notice-in-action-viewport"
+R047_BASELINE = "eba7fc037cd8f7627565748ac71f10f5e468ff30"
+R047_BLOBS = {"app/src/main/java/com/ollamapocket/app/AutomationUi.java": "1dac9287c5a6c1e592f3b9408f2f18131b00bd76"}
+R047_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -389,6 +393,16 @@ def audit_r046(prior, after):
             failures.append("r046 control missing, unchanged or wrong mode: " + path)
     return failures
 
+def audit_r047(prior, after):
+    failures = audit(prior, after, frozenset(R047_BLOBS) | R047_CONTROL_FILES, frozenset())
+    for path, digest in R047_BLOBS.items():
+        if prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", digest):
+            failures.append("r047 workflow notice viewport scope blob mismatch: " + path)
+    for path in R047_CONTROL_FILES:
+        if prior.get(path) == after.get(path) or after.get(path, ())[:2] != ("100644", "blob"):
+            failures.append("r047 control missing, unchanged or wrong mode: " + path)
+    return failures
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -456,14 +470,15 @@ def main():
             prior42=read_tree(R042_BASELINE)
             failures.extend(audit_r041(prior41,prior42))
             failures.extend(audit_r042(prior42,after))
-        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION):
+        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION):
             revision=checkpoint.get("revision")
-            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION)
-            r045=revision in (R045_REVISION,R046_REVISION)
-            r046=revision==R046_REVISION
-            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE}
+            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION)
+            r045=revision in (R045_REVISION,R046_REVISION,R047_REVISION)
+            r046=revision in (R046_REVISION,R047_REVISION)
+            r047=revision==R047_REVISION
+            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE,R047_REVISION:R047_BASELINE}
             if checkpoint.get("priorCandidate") != expected_prior[revision]:
-                print("Source scope: BLOCKED (r043/r044/r045/r046 predecessor identity)")
+                print("Source scope: BLOCKED (r043/r044/r045/r046/r047 predecessor identity)")
                 return 1
             for ancestor, successor in zip((F12_BASELINE,R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE),
                                            (R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE,head)):
@@ -493,7 +508,14 @@ def main():
                         git("merge-base", "--is-ancestor", R046_BASELINE, head)
                         prior46=read_tree(R046_BASELINE)
                         failures.extend(audit_r045(prior45,prior46))
-                        failures.extend(audit_r046(prior46,after))
+                        if r047:
+                            git("merge-base", "--is-ancestor", R046_BASELINE, R047_BASELINE)
+                            git("merge-base", "--is-ancestor", R047_BASELINE, head)
+                            prior47=read_tree(R047_BASELINE)
+                            failures.extend(audit_r046(prior46,prior47))
+                            failures.extend(audit_r047(prior47,after))
+                        else:
+                            failures.extend(audit_r046(prior46,after))
                     else:
                         failures.extend(audit_r045(prior45,after))
                 else:
