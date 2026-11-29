@@ -60,10 +60,11 @@ final class VisionImagePolicy {
         byte[] buffer = new byte[16384];
         for (;;) {
             check(cancelled);
-            int n = in.read(buffer,0,Math.min(buffer.length,MAX_SOURCE_BYTES-out.size()+1));
+            int requested = Math.min(buffer.length,MAX_SOURCE_BYTES-out.size()+1);
+            int n = in.read(buffer,0,requested);
             check(cancelled);
-            if (n < 0) break;
-            if (n == 0) throw new IOException("Empty vision source read");
+            if (n == -1) break;
+            if (n <= 0 || n > requested) throw new IOException("Invalid vision source read");
             out.write(buffer,0,n);
         }
         if (out.size() == 0) throw new IOException("Empty vision source");
