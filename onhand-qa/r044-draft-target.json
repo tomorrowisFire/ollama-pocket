@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "commit": "833b2c4ffeaabc6087c95c820450923891a1d0c5",
+  "apk_sha256": "ae698f1a2ec0beb35e6cffd34ed0430186ec3763d93ff785e53edd0536929c93",
+  "run_id": 46297210994,
+  "artifact_id": 15324379954,
+  "artifact_name": "AI-in-Pocket-Cooperative-RPC-APK",
+  "apk_name": "OnHand-AI-v0.12.0-Cooperative-ARM64.apk",
+  "api": 35,
+  "emulator_abi": "x86_64",
+  "scope": "Exact signed r044 no-model draft Android offline lifecycle check, not release or scoring."
+}
