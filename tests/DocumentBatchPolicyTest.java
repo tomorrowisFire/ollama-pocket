@@ -223,6 +223,16 @@ public final class DocumentBatchPolicyTest {
             "[D1-S1, D2-S8; D90000-S1] ［D3-S8、d1-s1］ [D01-S1, D1 – S2]",extended.notes);
         ok(mixed.valid.equals(List.of("D1-S1","D2-S8","D3-S8")));
         ok(mixed.unknown.equals(List.of("D90000-S1","d1-s1","D01-S1","D1 – S2")));
+        DocumentBatchPolicy.Citations unicode=DocumentBatchPolicy.citations(
+            "[D1-S1２] ［Ｄ１－Ｓ１］ [D١-S١] [D1 − S1] [D1　-　S1] [D1-S1২]",extended.notes);
+        ok(unicode.valid.isEmpty());
+        ok(unicode.unknown.equals(List.of("D1-S1２","Ｄ１－Ｓ１","D١-S١","D1 − S1","D1　-　S1","D1-S1২")));
+        DocumentBatchPolicy.Citations embedded=DocumentBatchPolicy.citations(
+            "[D1-S1A] [XD1-S1] [ＸD1-S1] [D1-S1Ａ] [D1-S1_] [근거 D1-S1입니다] ［依据D2-S8］",extended.notes);
+        ok(embedded.valid.equals(List.of("D1-S1","D2-S8"))&&embedded.unknown.isEmpty());
+        DocumentBatchPolicy.Citations adjacent=DocumentBatchPolicy.citations(
+            "[D1-S1] [D1-S1２] ［D2-S8］ [D1-S1]",extended.notes);
+        ok(adjacent.valid.equals(List.of("D1-S1","D2-S8"))&&adjacent.unknown.equals(List.of("D1-S1２")));
         DocumentBatchPolicy.Note whitespace=new DocumentBatchPolicy.Note(
             new DocumentBatchPolicy.Unit(0,0,0,2,"  "),"[Whitespace-only extracted range]");
         ok(DocumentBatchPolicy.citations("[D1-S1]",List.of(whitespace)).unknown.equals(List.of("D1-S1")));

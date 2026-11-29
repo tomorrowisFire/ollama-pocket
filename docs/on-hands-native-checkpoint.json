@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r023-capacity-recovery-batch-candidate",
+  "revision": "F12-file-intake-r024-unicode-citation-audit-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "1a467700747ca32e0da024ee913b16d02effec89",
+  "priorCandidate": "5b6a46ec5c6a208415de6728090a76739e48e0aa",
   "modules": [
     {
       "stage": "A-text",
@@ -185,5 +185,5 @@
       "sha": "55c1ad0f17fd05befe18816286a3d206df5bd902"
     }
   ],
-  "reason": "Cumulative r019-r022 batch over official r018, whose push FAST 46210773784 and FULL 46210773787 passed all six required jobs. Repair reproduced 1024-item interrupted replacement leaving 1025 and blocking reviewed cleanup: keep normal catalog/create limits, bound replacement staging under lock, allow one cleanup-only overflow slot when an eligible staging file exists. New regression RED on original sources and old-store mutation; exact checkout six host fixtures PASS 375 assertions including storage integration 86, using OpenJDK 21.0.13.1 -source 17 -target 17 (not --release 17). Exact cumulative FAST/FULL and official revalidation required; historical individual r019-r022 CI NOT_RUN. No automatic deletion or entitlement/native/production changes. Actual Android process death, device testing and final independent review NOT_RUN."
+  "reason": "Cumulative r019-r022 batch over official r018, whose push FAST 46210773784 and FULL 46210773787 passed all six required jobs. Repair reproduced 1024-item interrupted replacement leaving 1025 and blocking reviewed cleanup: keep normal catalog/create limits, bound replacement staging under lock, allow one cleanup-only overflow slot when an eligible staging file exists. New regression RED on original sources and old-store mutation; exact checkout six host fixtures PASS 375 assertions including storage integration 86, using OpenJDK 21.0.13.1 -source 17 -target 17 (not --release 17). Exact cumulative FAST/FULL and official revalidation required; historical individual r019-r022 CI NOT_RUN. No automatic deletion or entitlement/native/production changes. Actual Android process death, device testing and final independent review NOT_RUN.\nF12 r024: exact canonical citation IDs remain the only accepted evidence IDs; detect full-width letters/digits, Unicode decimal digits, Unicode space and additional minus/hyphen variants as unknown warnings. Prevent ASCII ID prefix acceptance when followed by non-ASCII decimal digits and width-variant identifier boundaries. Targeted Java 17-compatible extracted scanner harness: original RED, replacement 8/8 PASS. Added four assertions to existing DocumentBatchPolicyTest; exact whole-repository FAST/FULL and device validation NOT_RUN at candidate creation. Citation existence is not semantic claim verification; no scoring uplift claimed. Official promotion requires exact candidate CI and subsequent official push checks."
 }

@@ -307,7 +307,8 @@ final class DocumentBatchPolicy {
     // Scan each bracket group, including CJK full-width brackets and multiple IDs.
     // Only exact canonical identifiers are accepted; malformed numeric references remain warnings.
     private static final Pattern BRACKET=Pattern.compile("\\[([^\\[\\]\\r\\n]*)\\]|［([^［］\\r\\n]*)］");
-    private static final Pattern REFERENCE=Pattern.compile("(?i)(?<![A-Za-z0-9_])D[ \\t]*[0-9]+[ \\t]*[-‐‑–—][ \\t]*S[ \\t]*[0-9]+(?![A-Za-z0-9_])");
+    // Detect noncanonical Unicode digit/width/spacing variants as warnings, never normalize them into evidence.
+    private static final Pattern REFERENCE=Pattern.compile("(?<![A-Za-z_Ａ-Ｚａ-ｚ＿\\p{Nd}])[DdＤｄ][\\t\\p{Zs}]*\\p{Nd}+[\\t\\p{Zs}]*[-‐‑–—−－][\\t\\p{Zs}]*[SsＳｓ][\\t\\p{Zs}]*\\p{Nd}+(?![A-Za-z_Ａ-Ｚａ-ｚ＿\\p{Nd}])");
     static Citations citations(String synthesis,List<Note> notes){
         Set<String> known=new LinkedHashSet<>(),valid=new LinkedHashSet<>(),unknown=new LinkedHashSet<>();
         for(Note n:notes)if(AttachmentText.hasContent(n.unit.text))known.add(n.unit.id());
