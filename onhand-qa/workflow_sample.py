@@ -52,11 +52,22 @@ def probe(serial):
         tap_inside("AI workbench","Automation · Build local workflows and review AI conference reports.")
         n=seen(lambda ns:qa.android_picker_choice(ns,"Automation","Local workflow")[0] is not None)
         qa.tap(serial,qa.android_picker_choice(n,"Automation","Local workflow")[0])
-        stage="explicit_example_review"
+        stage="actual_workflow_panel"
+        seen(lambda ns:qa.own_text(ns,"Local workflow"))
+        receipt["steps"].append("Actual local workflow panel opened without a model")
+        stage="locate_example_action"
         tap_inside("Local workflow",EXAMPLE)
-        n=seen(lambda ns:qa.own_text(ns,EXAMPLE) and (qa.only_control(ns,"OK") or qa.only_control(ns,"Ok")))
+        stage="actual_example_review_modal"
+        def example_modal(ns):
+            own=[n.get("text","") for n in ns if n.get("package")==q.PACKAGE]
+            return qa.own_text(ns,EXAMPLE) and any(PROMPT in x for x in own) and (qa.only_control(ns,"OK") or qa.only_control(ns,"Ok"))
+        n=seen(example_modal)
+        receipt["steps"].append("Exact sample plan visible in own confirmation")
         qa.tap(serial,qa.only_control(n,"OK") or qa.only_control(n,"Ok"))
+        stage="return_to_workflow_and_reviewed_example"
+        seen(lambda ns:qa.own_text(ns,"Local workflow"))
         tap_inside("Local workflow",EDITOR)
+        stage="editor_first_fixture_prompt"
         seen(lambda ns:qa.own_text(ns,EDITOR) and point_of_field(ns,PROMPT))
         receipt["steps"].append("Built-in example copied only after explicit confirmation; first prompt correct")
         stage="exact_match_and_mismatch_sample"
@@ -69,6 +80,13 @@ def probe(serial):
         receipt["status"]="PASS"
     except (ValueError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
         receipt.update(status="PARTIAL" if receipt["steps"] else "BLOCKED",failure_stage=stage,reason=type(exc).__name__)
+        try:
+            ns=qa.ui_nodes(serial);own=[n.get("text","") for n in ns if n.get("package")==q.PACKAGE]
+            labels={"workbench":"AI workbench","workflow":"Local workflow","example":EXAMPLE,"editor":EDITOR,"first_prompt":PROMPT}
+            receipt["observed_labels"]={k:any(v.casefold() in x.casefold() for x in own) for k,v in labels.items()}
+            receipt["observed_actions"]={"load_example":qa.only_control(ns,EXAMPLE) is not None,"apply":qa.only_control(ns,"Apply to draft") is not None,
+                "confirm_ok":bool(qa.only_control(ns,"OK") or qa.only_control(ns,"Ok"))}
+        except (ValueError,OSError,subprocess.SubprocessError,ET.ParseError):pass
     return receipt
 
 if __name__=="__main__":

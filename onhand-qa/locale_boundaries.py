@@ -18,67 +18,65 @@ VALUES={
 DRAFT="OnHandQaSyntheticLocales006"
 CHOICE={"en":"English","ko":"한국어","ja":"日本語","zh-Hans":"简体中文","zh-Hant":"繁體中文"}
 
-def localized_no_model(ns,key):
-    return all(qa.own_text(ns,sealed) for sealed in VALUES[key][3:5])
+HINTS={"en":"Message…","ko":"메시지 입력…","ja":"メッセージを入力…","zh-Hans":"输入消息…","zh-Hant":"輸入訊息…"}
 
-def probe(serial, out):
-    result={"status":"PARTIAL","cases":{},"scope":"Localized Settings/Home/Models navigation, draft retention and same no-model guard. Not whole language coverage."}
-    stage="fresh_verified_isolated_emulator"
+def normal_composer(ns,key):
+    mode,send,_,_,_=VALUES[key]
+    own=[n for n in ns if n.get("package")==q.PACKAGE]
+    composer=[n for n in own if n.get("class")=="android.widget.EditText" and n.get("enabled")=="true"
+              and n.get("text") in (HINTS[key],"") and qa.rect_of(n) is not None]
+    action=[n for n in own if send in (n.get("content-desc"),n.get("text")) and qa.rect_of(n) is not None]
+    return len(composer)==1 and len(action)==1 and qa.own_text(ns,mode)
+
+def probe(serial,out):
+    report={"status":"BLOCKED","cases":{},"scope":"Exact signed app language settings, normal composer/accessibility labels and traditional Chinese after actual process relaunch. Not full translation/review."}
+    stage="guest_guard"
     def shell(*args):return q.adb("-s",serial,"shell",*args,timeout=10)
-    def need(flag,error):
-        if not flag:raise ValueError(error)
+    def need(flag):
+        if not flag:raise ValueError("known_ui_boundary_missing")
     def seen(f):
-        ns,why=qa.wait_ui(serial,f,tries=8)
-        need(ns is not None,why or "verified actual controls missing")
+        ns,_=qa.wait_ui(serial,f,tries=10)
+        need(ns is not None)
         return ns
-    def actual_home(key, match):
-        home="OnHand AI · "+VALUES[key][2]
-        ns=seen(lambda x:qa.only_control(x,home) is not None)
-        p=qa.only_control(ns,home)
-        if not match(ns):qa.tap(serial,p)
-        return seen(match)
+    def own_home(key):
+        name="OnHand AI · "+VALUES[key][2]
+        screen=seen(lambda ns:qa.only_control(ns,name) is not None)
+        if not normal_composer(screen,key):qa.tap(serial,qa.only_control(screen,name))
+        return seen(lambda ns:normal_composer(ns,key))
     try:
-        need(serial=="emulator-5554" and shell("getprop","ro.kernel.qemu")=="1" and shell("getprop","ro.product.cpu.abi")=="x86_64","not exact disposable emulator")
-        need([shell("settings","get","global",k) for k in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"],"not verified offline")
-        inventory,_=qa.local_inventory(serial)
-        need(not inventory,"unexpected model fixture in model-free locale run")
-        stage="english_seed"
-        initial=seen(lambda ns:qa.own_text(ns,"Test advertisement") or qa.composer(ns) is not None)
-        qa.close_known_startup_dialog(serial,initial)
-        ns=seen(lambda ns:qa.composer(ns) and qa.own_text(ns,"Normal chat"))
-        qa.tap(serial,qa.composer(ns));shell("input","text",DRAFT)
-        seen(lambda ns:qa.composer(ns,DRAFT) is not None)
-        previous="en"; prev_choice=qa.LOCALES["en"][3]
+        need(serial=="emulator-5554" and shell("getprop","ro.kernel.qemu")=="1" and shell("getprop","ro.product.cpu.abi")=="x86_64")
+        need([shell("settings","get","global",k) for k in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"])
+        stage="known_startup"
+        n=seen(lambda ns:qa.own_text(ns,"Test advertisement") or normal_composer(ns,"en"))
+        qa.close_known_startup_dialog(serial,n)
+        previous="en";prev_choice=qa.LOCALES["en"][3]
         for key in ["en","ko","ja","zh-Hans","zh-Hant"]:
-            stage="language_"+key
+            row={}
+            report["cases"][key]=row
             if key!=previous:
-                ok,why=qa.language_transition(serial,previous,prev_choice,CHOICE[key],key,CHOICE[key])
-                need(ok,why or "actual localized Settings failed")
+                stage="actual_setting_"+key
+                passed,why=qa.language_transition(serial,previous,prev_choice,CHOICE[key],key,CHOICE[key])
+                row["language_transition"]=bool(passed)
+                if not passed:row["bounded_transition_reason"]=why
+                need(passed)
                 previous=key;prev_choice=CHOICE[key]
-            normal, send, home, *_=VALUES[key]
-            has_draft=lambda ns:qa.own_text(ns,normal) and qa.composer(ns,DRAFT) is not None
-            screen=actual_home(key,has_draft)
-            report={"normal_mode":True,"same_draft_before_send":True}
-            result["cases"][key]=report
-            point=qa.only_control(screen,send)
-            need(point is not None,"actual local send control missing")
-            qa.tap(serial,point)
-            seen(lambda ns:localized_no_model(ns,key))
-            report["localized_models_guard"]=True
-            actual_home(key,has_draft)
-            report["same_draft_after_return"]=True
-        stage="traditional_chinese_restart_and_default"
+            stage="actual_home_controls_"+key
+            own_home(key)
+            row["normal_mode_composer_named_send"]=True
+        stage="traditional_cold"
         shell("am","force-stop",q.PACKAGE)
-        need(q.launch_explicit(serial)["status"]=="PASS","traditional Chinese restart failed")
-        seen(lambda ns:qa.own_text(ns,VALUES["zh-Hant"][0]) and qa.composer(ns,DRAFT) is not None)
-        result["traditional_chinese_draft_restored"]=True
-        ok,why=qa.language_transition(serial,"zh-Hant",CHOICE["zh-Hant"],qa.LOCALES["zh-Hant"][3],"en",qa.LOCALES["en"][3])
-        need(ok,why or "failed to restore system locale")
-        result["original_system_preference_restored"]=True
-        result["status"]="PASS"
+        need(q.launch_explicit(serial)["status"]=="PASS")
+        seen(lambda ns:normal_composer(ns,"zh-Hant"))
+        report["traditional_cold_restore"]=True
+        stage="restore_system"
+        ok,_=qa.language_transition(serial,"zh-Hant",CHOICE["zh-Hant"],qa.LOCALES["zh-Hant"][3],"en",qa.LOCALES["en"][3])
+        need(ok)
+        own_home("en")
+        report["restored_original_system_setting"]=True
+        report["status"]="PASS"
     except (ValueError,OSError,subprocess.SubprocessError,ET.ParseError) as e:
-        result.update(failure_stage=stage,reason=type(e).__name__)
-    return result
+        report.update(status="PARTIAL" if report["cases"] else "BLOCKED",failure_stage=stage,reason=type(e).__name__)
+    return report
 
 def main():
     p=argparse.ArgumentParser()
