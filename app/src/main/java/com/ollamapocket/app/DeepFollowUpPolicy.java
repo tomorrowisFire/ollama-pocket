@@ -95,6 +95,14 @@ final class DeepFollowUpPolicy {
             replayCitations=request.legacyCitationPolicy?DocumentBatchPolicy.citations(answer,included,true):citations;
         }
     }
+    /** Immutable, coherent view of completed dialogue only; no pending request/receipt. */
+    static final class History {
+        final long count;
+        final List<Turn> turns;
+        private History(long count,List<Turn> turns){
+            this.count=count;this.turns=Collections.unmodifiableList(new ArrayList<>(turns));
+        }
+    }
     static final class Session {
         final DocumentBatchReport report;
         private volatile long revision;
@@ -115,7 +123,8 @@ final class DeepFollowUpPolicy {
                 if(note.unit.source==source&&report.hasExtractedEvidence(note))return true;
             return false;
         }
-        synchronized List<Turn> turns(){return Collections.unmodifiableList(new ArrayList<>(turns));}
+        synchronized History history(){return new History(revision,turns);}
+        synchronized List<Turn> turns(){return history().turns;}
         long count(){return revision;}
         boolean current(Request request){return request!=null&&request.owner==this&&request.revision==revision;}
         private synchronized boolean canDispatch(Request request){

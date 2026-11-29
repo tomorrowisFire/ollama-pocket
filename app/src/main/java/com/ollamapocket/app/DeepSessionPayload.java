@@ -33,7 +33,8 @@ final class DeepSessionPayload {
                 string(out,DeepDialogueExport.reportDigest(published));
                 out.writeBoolean(session!=null);
                 if(session!=null){
-                    long count=session.count();List<DeepFollowUpPolicy.Turn> turns=session.turns();
+                    DeepFollowUpPolicy.History history=session.history();
+                    long count=history.count;List<DeepFollowUpPolicy.Turn> turns=history.turns;
                     out.writeLong(count);out.writeInt(turns.size());
                     for(DeepFollowUpPolicy.Turn t:turns){
                         out.writeLong(t.number);out.writeBoolean(t.request.legacyCitationPolicy);string(out,t.request.question);string(out,t.answer);
