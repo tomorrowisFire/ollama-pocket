@@ -219,6 +219,12 @@ LOCALES = {
            "Customize the interface and inference."),
     "ko": ("대화 목록과 앱 메뉴 열기","설정","앱 언어","시스템 기본값",
            "앱 화면과 추론 방식을 원하는 대로 설정하세요."),
+    "ja": ("チャット履歴とメニューを開く","設定","アプリの言語","システム設定",
+           "画面と推論方法を設定できます。"),
+    "zh-Hans": ("打开对话记录和菜单","设置","应用语言","跟随系统",
+           "自定义界面和推理方式。"),
+    "zh-Hant": ("開啟對話記錄和選單","設定","應用程式語言","跟隨系統",
+           "自訂介面與推論方式。"),
 }
 
 def tap(serial,point):
@@ -307,7 +313,10 @@ def locale_seed(serial):
     try:
         for source,value,choice,target,target_value,stage in (
             ("en",LOCALES["en"][3],"한국어","ko","한국어","en_system_to_ko"),
-            ("ko","한국어","English","en","English","ko_to_en_explicit")):
+            ("ko","한국어","日本語","ja","日本語","ko_to_ja"),
+            ("ja","日本語","简体中文","zh-Hans","简体中文","ja_to_zh_hans"),
+            ("zh-Hans","简体中文","繁體中文","zh-Hant","繁體中文","zh_hans_to_zh_hant"),
+            ("zh-Hant","繁體中文","English","en","English","zh_hant_to_en_explicit")):
             passed,reason=language_transition(serial,source,value,choice,target,target_value)
             if not passed:
                 return {"status":"PARTIAL","failure_stage":stage,"reason":reason,"steps":steps}
@@ -325,7 +334,7 @@ def locale_seed(serial):
         if not passed:
             return {"status":"PARTIAL","failure_stage":stage,"reason":reason,"steps":steps}
         steps.append({"case":stage,"status":"PASS"})
-        return {"status":"PARTIAL","steps":steps,"scope":"KO and EN actual settings only; additional locale paths untested."}
+        return {"status":"PARTIAL","steps":steps,"scope":"App settings labels and selection only, not translation coverage, voice or full evaluation."}
     except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError) as e:
         return {"status":"PARTIAL","failure_stage":stage,"reason":type(e).__name__,"steps":steps}
 
@@ -523,6 +532,38 @@ def model_diag(serial):
 
 
 
+def engine_log_categories(lines):
+    # Accept allowlisted summary categories only, not raw application or process log bytes.
+    out = set()
+    ends=set()
+    for line in lines.splitlines()[-240:]:
+        if "AIinPocket" not in line:
+            continue
+        if "Started local Ollama process" in line:
+            out.add("process_started")
+        if "ARM64 Ollama/runner payload missing in APK" in line:
+            out.add("native_payload_missing")
+        if "ERROR starting Ollama:" in line:
+            out.add("process_creation_failed")
+        if re.search(r"Exec format error|error=8(?:[, ]|$)",line,re.I):
+            out.add("exec_format_error")
+        if re.search(r"Permission denied|error=13(?:[, ]|$)",line,re.I):
+            out.add("native_permission_denied")
+        if re.search(r"CANNOT LINK EXECUTABLE|cannot locate symbol|library .* not found",line,re.I):
+            out.add("native_loader_error")
+        found=re.search(r"Ollama process exited: (-?[0-9]{1,3})(?:$|\s)",line)
+        if found:
+            ends.add(int(found.group(1)))
+    return {"categories":sorted(out),"exit_codes":sorted(ends)}
+
+def native_engine_receipt(serial):
+    try:
+        text=q.adb("-s",serial,"logcat","-d","-t","240","-s","AIinPocket:I",timeout=10)
+        return engine_log_categories(text)
+    except (OSError,subprocess.SubprocessError) as exc:
+        return {"categories":[],"exit_codes":[],"collection":type(exc).__name__}
+
+
 def model_document_seed(serial,out):
     result={"status":"NOT_RUN","steps":[]}
     path=Path(os.environ["ONHAND_QA_MODEL_FIXTURE"]) if os.environ.get("ONHAND_QA_MODEL_FIXTURE") else None
@@ -543,6 +584,11 @@ def model_document_seed(serial,out):
         if any(shell("settings","get","global",k)!=v for k,v in
                (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
             return failed("offline_lock_not_verified")
+        receipt=native_engine_receipt(serial)
+        result["initial_native_engine"]=receipt
+        if any(c in receipt["categories"] for c in ("exec_format_error","native_payload_missing","native_loader_error","native_permission_denied")):
+            stage="local_engine_environment"
+            return failed("confirmed_native_launch_constraint_before_model_selection")
         src=path.parent/SYNTHETIC_FILE
         with src.open("x",encoding="utf8") as f:f.write(SYNTHETIC_TEXT+"\n")
         for p,d,expected in ((path,dev_model,MODEL_FIXTURE_SHA),(src,dev_doc,q.sha256(src))):
@@ -583,6 +629,7 @@ def model_document_seed(serial,out):
         after_tags,after_state=local_inventory(serial)
         fresh_imports=[t for t in (after_tags or ()) if re.fullmatch(r"imported-\d{10,15}(?::latest)?",t)]
         result["after_import_inventory"]={"state":after_state,"imported_tag_count":len(fresh_imports),**model_diag(serial)}
+        result["native_engine_after_import"]=native_engine_receipt(serial)
         if not confirmed and status is None and len(fresh_imports)==1:
             passed("fresh emulator daemon inventory confirms the sole imported tag")
             screen,why=wait_ui(serial,lambda ns:only_control(ns,APP_HOME) is not None)
@@ -656,8 +703,8 @@ def execute(t, apk_dir, out):
             functional=functional_seed(devices[0])
             if len(functional["steps"]) >= 3 and functional["steps"][-1]["case"] == "actual tap opens settings and exposes a settings heading":
                 chat_doc=chat_attachment_gate(devices[0])
-                locale=locale_seed(devices[0])
                 model_docs=model_document_seed(devices[0],out)
+                locale=locale_seed(devices[0])
             if locale.get("failure_stage"):
                 try:
                     bounded_screen(devices[0],out/"locale-failure.png")
