@@ -83,7 +83,13 @@ final class AttachmentText {
     static String safeName(String name){
         if(name==null)return "file";
         String clean=name.replaceAll("[\\p{Cntrl}\\u202A-\\u202E\\u2066-\\u2069]","_").trim();
-        if(clean.length()>180)clean=clean.substring(0,160)+"…"+clean.substring(clean.length()-19);
+        if(clean.length()>180){
+            int head=160,tail=clean.length()-19;
+            // Never manufacture an isolated surrogate while shortening a display filename.
+            if(Character.isHighSurrogate(clean.charAt(head-1))&&Character.isLowSurrogate(clean.charAt(head)))head--;
+            if(Character.isHighSurrogate(clean.charAt(tail-1))&&Character.isLowSurrogate(clean.charAt(tail)))tail++;
+            clean=clean.substring(0,head)+"…"+clean.substring(tail);
+        }
         return clean.isEmpty()?"file":clean;
     }
     static int maxBytes(String name){return OcrPolicy.image(name)?OcrPolicy.MAX_BYTES:PdfExcerpt.supports(name)?PdfExcerpt.MAX_BYTES:OfficeText.supports(name)?OfficeText.MAX_BYTES:MAX_BYTES;}
@@ -114,7 +120,10 @@ final class AttachmentText {
             int end=Math.min(limit,text.length());
             if(end<text.length()&&end>0&&Character.isHighSurrogate(text.charAt(end-1))&&Character.isLowSurrogate(text.charAt(end)))end--;
             if(end<=0)throw new Failure(Problem.EMPTY);
-            return new Prefix(text.substring(0,end),partial||end<text.length());
+            String retained=text.substring(0,end);
+            // The boundary look-ahead may be the only nonblank text. It is not retained evidence.
+            if(!hasContent(retained))throw new Failure(Problem.EMPTY);
+            return new Prefix(retained,partial||end<text.length());
         }
     }
     /** Read one bounded extracted prefix per selected file. Existing single-window path is unchanged. */

@@ -99,6 +99,21 @@ public final class AttachmentTextTest {
         AttachmentText.Result ocr=new AttachmentText.Result("scan.pdf","data",true,false,false,0,0,0,true,2,4);
         ok(AttachmentText.includeReviewed("",ocr,"data").contains("OCR page 2 of 4"),"OCR provenance");
         try{AttachmentText.includeReviewed("q".repeat(16000),partial,"edited");throw new AssertionError("limit");}catch(IllegalArgumentException e){n++;}
+        for(String boundary:new String[]{" ".repeat(10)+"a"," ".repeat(9)+"😀","\u3000".repeat(10)+"한"}){
+            try{AttachmentText.readPrefix("boundary.py",new ByteArrayInputStream(bytes(boundary)),AttachmentText.Encoding.UNICODE,10);
+                throw new AssertionError("Blank retained prefix accepted");}
+            catch(AttachmentText.Failure e){ok(e.problem==AttachmentText.Problem.EMPTY,"Look-ahead is not retained evidence");}
+        }
+        var meaningful=AttachmentText.readPrefix("boundary.py",new ByteArrayInputStream(bytes(" ".repeat(9)+"a"+"b")),AttachmentText.Encoding.UNICODE,10);
+        ok(meaningful.partial&&meaningful.text.equals(" ".repeat(9)+"a"),"Nonblank bounded prefix accepted");
+        String headName="a".repeat(159)+"😀"+"b".repeat(40)+".py";
+        String tailName="a".repeat(200)+"😀"+"b".repeat(15)+".py";
+        for(String filename:new String[]{headName,tailName}){
+            String shortened=AttachmentText.safeName(filename);
+            ok(shortened.length()<=180&&shortened.endsWith(".py")&&
+                StandardCharsets.UTF_8.newEncoder().canEncode(shortened),"Surrogate-safe shortened filename");
+            ok(shortened.equals(AttachmentText.safeName(shortened)),"Stable sanitized filename");
+        }
         System.out.println("AttachmentTextTest PASS: "+n+" assertions");
     }
 }
