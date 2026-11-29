@@ -4821,7 +4821,7 @@ public final class MainActivity extends Activity {
         if(attachFileButton!=null)attachFileButton.setEnabled(false);
         if(sendButton!=null)sendButton.setEnabled(false);
         toast(getString(R.string.attachment_reading));
-        io.execute(()->{
+        try{io.execute(()->{
             AttachmentText.Result extracted=null;int error=R.string.attachment_invalid;
             try{
                 String name=null;long bytes=-1;
@@ -4853,7 +4853,7 @@ public final class MainActivity extends Activity {
                     }
                 }
             }catch(AttachmentText.Failure e){
-                error=e.problem==AttachmentText.Problem.UNSUPPORTED?R.string.attachment_unsupported:
+                extracted=null;error=e.problem==AttachmentText.Problem.UNSUPPORTED?R.string.attachment_unsupported:
                     e.problem==AttachmentText.Problem.TOO_LARGE?R.string.attachment_too_large:
                     e.problem==AttachmentText.Problem.EMPTY?R.string.attachment_empty:
                     e.problem==AttachmentText.Problem.PDF_VERSION?R.string.attachment_pdf_version:
@@ -4866,19 +4866,31 @@ public final class MainActivity extends Activity {
                     e.problem==AttachmentText.Problem.OCR_PAGE?R.string.attachment_ocr_bad_page:
                     e.problem==AttachmentText.Problem.OCR_FAILED?R.string.attachment_ocr_failed:
                     e.problem==AttachmentText.Problem.RANGE?R.string.attachment_range_invalid:R.string.attachment_invalid;
-            }catch(Exception ignored){}
+            }catch(java.net.SocketTimeoutException e){
+                extracted=null;error=R.string.batch_input_deadline;
+            }catch(OutOfMemoryError e){
+                extracted=null;error=R.string.attachment_too_large;
+            }catch(Exception ignored){extracted=null;}
             final AttachmentText.Result preview=extracted;final int fail=error;
             ui.post(()->{
                 if(isFinishing()||isDestroyed()||serial!=attachmentSerial)return;
                 attachmentReading=false;
                 if(attachFileButton!=null)attachFileButton.setEnabled(!chatBusy);
                 updateDraftBudget();
-                if(cloudMode||!ownsLoadedScope()||!scope.equals(loadedHistoryScope)||activeTab!=0){toast(getString(R.string.attachment_scope_changed));return;}
-                if(preview==null){toast(getString(fail));return;}
                 if(!foreground)return;
+                if(guestOnly||cloudMode||deepMode||isUiBusy()||!ownsLoadedScope()||!scope.equals(loadedHistoryScope)||activeTab!=0){
+                    toast(getString(R.string.attachment_scope_changed));return;
+                }
+                if(preview==null){toast(getString(fail));return;}
                 showAttachmentPreview(scope,preview);
             });
-        });
+        });}catch(RuntimeException rejected){
+            if(serial==attachmentSerial){
+                attachmentReading=false;
+                refreshWorkspaceControls();updateDraftBudget();
+                if(foreground&&!isFinishing()&&!isDestroyed())toast(getString(R.string.attachment_invalid));
+            }
+        }
     }
     private void showAttachmentPreview(String scope,AttachmentText.Result preview){
         ScrollView scroll=new ScrollView(this);

@@ -132,6 +132,15 @@ assert "ads.requestDeepReward(this::rewardScopeEligible" in main
 assert "if(!deepAuthorized()){refreshDeepMode();return;}" in main
 assert "if(!deepMode||!deepAuthorized()||guestOnly||cloudMode||isUiBusy()" in main
 assert "InputStream in=new AttachmentText.BoundedSource(raw,cap)" in main
+attachment_import=main.split("private void finishChatAttachment(",1)[1].split("private void showAttachmentPreview(",1)[0]
+assert "try{io.execute(()->{" in attachment_import
+assert "catch(Exception ignored){extracted=null;}" in attachment_import
+assert "catch(OutOfMemoryError e)" in attachment_import
+assert "extracted=null;error=R.string.batch_input_deadline;" in attachment_import
+assert "catch(RuntimeException rejected)" in attachment_import
+assert attachment_import.count("attachmentReading=false;")==2
+assert "if(guestOnly||cloudMode||deepMode||isUiBusy()||!ownsLoadedScope()" in attachment_import
+assert attachment_import.index("if(!foreground)return;") < attachment_import.index("showAttachmentPreview(scope,preview);")
 assert "DeepChatPolicy.normalLimit(pdf||image||office)" in main
 assert "if(deepMode||normalAttachmentPresent())" in main
 deep_batch=(src/"DocumentBatchUi.java").read_text()
