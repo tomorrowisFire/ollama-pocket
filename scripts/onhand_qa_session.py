@@ -677,6 +677,80 @@ def model_document_seed(serial,out):
         return failed(type(e).__name__)
 
 
+def scroll_to_own(serial, phrase, max_swipes=7):
+    for i in range(max_swipes+1):
+        nodes=ui_nodes(serial)
+        point=only_control(nodes,phrase)
+        if point is not None or own_text(nodes,phrase):
+            return nodes,point
+        if i==max_swipes:return None,None
+        views=[rect_of(n) for n in nodes if n.get("package")==q.PACKAGE and n.get("scrollable")=="true"
+               and n.get("class")=="android.widget.ScrollView"]
+        bounds=[r for r in views if r and r[3]-r[1]>=130]
+        if len(bounds)!=1:return None,None
+        x1,y1,x2,y2=bounds[0];x=(x1+x2)//2;h=y2-y1
+        q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+h*8//10),str(x),str(y1+h*3//10),"420")
+        time.sleep(0.45)
+    return None,None
+
+def settings_engine_seed(serial):
+    """Separate the real offline app control from the model picker or architecture hypothesis."""
+    result={"status":"PARTIAL","steps":[]}
+    stage="verified_offline_device"
+    def fail(reason):
+        return {**result,"failure_stage":stage,"reason":reason}
+    try:
+        if not re.fullmatch(r"emulator-[0-9]+",serial):return fail("unknown_emulator")
+        if any(q.adb("-s",serial,"shell","settings","get","global",k)!=v for k,v in
+               (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
+            return fail("offline_mode_not_verified")
+        stage="app_settings_start_server"
+        state,why=settings_at(serial,"en")
+        if state is None:return fail(why)
+        _,point=scroll_to_own(serial,"Start server")
+        if point is None:return fail("explicit_start_control_not_visible")
+        tap(serial,point)
+        result["steps"].append({"case":"tapped the real offline app Start server control","status":"PASS"})
+        stage="observe_native_service"
+        for attempt in range(4):
+            tags,state=local_inventory(serial)
+            if tags is not None:break
+            time.sleep(1.0)
+        result["inventory"]={"state":state,"available":tags is not None}
+        result["app_service"]=model_diag(serial)
+        result["logcat"]=native_engine_receipt(serial)
+        if tags is not None:
+            result["steps"].append({"case":"actually obtained live app-daemon inventory","status":"PASS"})
+            tap_state,why=wait_ui(serial,lambda ns:only_control(ns,APP_HOME) is not None)
+            if tap_state is not None:
+                tap(serial,only_control(tap_state,APP_HOME))
+            return result
+        stage="app_devices_engine_log"
+        nodes,why=wait_ui(serial,lambda ns:only_control(ns,"Open chat history and menu") is not None)
+        if nodes is None:return fail(why)
+        tap(serial,only_control(nodes,"Open chat history and menu"))
+        nodes,why=wait_ui(serial,lambda ns:only_control(ns,"Devices") is not None)
+        if nodes is None:return fail(why)
+        tap(serial,only_control(nodes,"Devices"))
+        time.sleep(0.65)
+        nodes,_=scroll_to_own(serial,"Engine logs")
+        if nodes is None:return fail("engine_log_panel_not_visible")
+        result["steps"].append({"case":"opened app Devices and saw Engine logs in its own screen","status":"PASS"})
+        known=set()
+        for attempt in range(3):
+            current=ui_nodes(serial)
+            owned=[n.get("text","") for n in current if n.get("package")==q.PACKAGE]
+            logs="\n".join("AIinPocket: "+line for t in owned for line in t.splitlines())
+            cat=engine_log_categories(logs)
+            known.update(cat["categories"])
+            if known:break
+            time.sleep(.75)
+        result["app_engine_log_categories"]=sorted(known)
+        return fail("no_running_local_engine_after_actual_settings_start")
+    except (OSError, ValueError, subprocess.SubprocessError, ET.ParseError) as exc:
+        return fail(type(exc).__name__)
+
+
 def execute(t, apk_dir, out):
     out.mkdir(parents=True,exist_ok=False)
     smoke_dir=out/"smoke"
@@ -694,6 +768,7 @@ def execute(t, apk_dir, out):
     observations=[]
     functional={"status":"NOT_RUN","steps":[]}
     locale={"status":"NOT_RUN","steps":[]}
+    engine_settings={"status":"NOT_RUN","steps":[]}
     model_docs={"status":"NOT_RUN","steps":[]}
     chat_doc={"chat":{"status":"NOT_RUN","steps":[]},"attachment":{"status":"NOT_RUN","steps":[]}}
     if code==0 and smoke.get("status")=="PASS":
@@ -703,8 +778,11 @@ def execute(t, apk_dir, out):
             functional=functional_seed(devices[0])
             if len(functional["steps"]) >= 3 and functional["steps"][-1]["case"] == "actual tap opens settings and exposes a settings heading":
                 chat_doc=chat_attachment_gate(devices[0])
-                model_docs=model_document_seed(devices[0],out)
-                locale=locale_seed(devices[0])
+                engine_settings=settings_engine_seed(devices[0])
+                if engine_settings.get("inventory",{}).get("available") is True:
+                    model_docs=model_document_seed(devices[0],out)
+                else:
+                    model_docs.update(reason="awaiting_verified_local_engine")
             if locale.get("failure_stage"):
                 try:
                     bounded_screen(devices[0],out/"locale-failure.png")
@@ -713,6 +791,7 @@ def execute(t, apk_dir, out):
             observations=capture_ui(devices[0],out)
     q.write_json(out/"functional-seed.json",{**bind(t),**functional})
     q.write_json(out/"locale-seed.json",{**bind(t),**locale})
+    q.write_json(out/"settings-engine-seed.json",{**bind(t),**engine_settings})
     q.write_json(out/"model-document-seed.json",{**bind(t),**model_docs})
     q.write_json(out/"chat-attachment-seed.json",{**bind(t),**chat_doc})
     q.write_json(out/"ui-observations.json",{"scope":"Automated screen capture only; not independent visual evaluation","observations":observations})
