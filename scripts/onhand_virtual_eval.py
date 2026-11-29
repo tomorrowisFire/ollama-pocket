@@ -158,6 +158,7 @@ def smoke(args):
     report = {"status":"BLOCKED", "commit":args.commit, "apk_sha256":args.apk_sha256,
               "environment":"ANDROID_EMULATOR", "checks":{}, "reason":None,
               "scope":"Preflight or fresh disposable offline emulator smoke only; no score or physical gate."}
+    stage = "input_identity"
     try:
         if not match(args.commit,40) or not match(args.apk_sha256,64):
             raise ValueError("candidate identity invalid")
@@ -187,22 +188,28 @@ def smoke(args):
             report["status"]="BLOCKED"
             if not args.disposable_offline:
                 raise ValueError("explicit disposable offline environment acknowledgement required")
+            stage = "pre_install_offline"
             if any(shell("settings","get","global",key)!=value for key,value in (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
                 raise ValueError("offline settings not verified")
             if not shutil.which("apksigner"):
                 raise ValueError("apksigner unavailable")
+            stage = "apk_signature"
             subprocess.run(["apksigner","verify",str(args.apk)],capture_output=True,timeout=60,check=True)
+            stage = "fresh_package_check"
             if any(line.strip()=="package:"+PACKAGE for line in shell("pm","list","packages",PACKAGE).splitlines()):
                 raise ValueError("existing installation; no overwrite or uninstall permitted")
             # Bypass host-side adb install printer variants, not the Android package manager.
             # The exact input is signed and hash-pinned above; pin the staged guest bytes too.
             staged = "/data/local/tmp/onhand-qa-" + args.apk_sha256 + ".apk"
             try:
+                stage = "guest_apk_push"
                 adb("-s",serial,"push",str(args.apk),staged,timeout=180)
+                stage = "guest_apk_sha256"
                 staged_digest = shell("sha256sum",staged).split()
                 if not staged_digest or staged_digest[0] != args.apk_sha256:
                     raise ValueError("guest staging APK identity not verified")
                 report["checks"]["guest_staged_apk_sha256"] = staged_digest[0]
+                stage = "guest_package_manager"
                 install = subprocess.run(["adb","-s",serial,"shell","pm","install",staged],
                                          capture_output=True, timeout=180, check=False, text=True,
                                          encoding="utf-8", errors="replace")
@@ -212,22 +219,43 @@ def smoke(args):
                 if receipt["status"] != "PASS":
                     raise ValueError("fresh Android package manager installation failed: " + (receipt["failure_code"] or "unrecognized result"))
             finally:
+                previous_stage = stage
+                stage = "guest_staging_cleanup"
                 adb("-s",serial,"shell","rm","-f",staged)
+                stage = previous_stage
+            stage = "installed_package_path"
             paths=shell("pm","path",PACKAGE).splitlines()
             if len(paths)!=1 or not re.fullmatch(r"package:/data/app/[A-Za-z0-9_./~=+-]+/base\.apk",paths[0]):
                 raise ValueError("installed APK path unavailable or split APK")
             installed=paths[0].removeprefix("package:")
-            actual=shell("sha256sum",installed).split()
+            stage = "installed_apk_sha256"
+            method = "shell"
+            try:
+                actual=shell("sha256sum",installed).split()
+            except subprocess.CalledProcessError:
+                # Read only this debug app's own installed base APK as its uid, never root.
+                stage = "installed_apk_sha256_debug_app"
+                method = "run_as_own_debug_package"
+                actual=shell("run-as",PACKAGE,"sha256sum",installed).split()
             if not actual or actual[0]!=args.apk_sha256:
                 raise ValueError("installed APK identity not verified")
+            report["checks"].update({"installed_apk_sha256":actual[0],"installed_digest_method":method})
+            stage = "post_install_offline"
             if any(shell("settings","get","global",key)!=value for key,value in (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
                 raise ValueError("offline settings changed after installation")
+            stage = "activity_manager_launch"
             launch=adb("-s",serial,"shell","am","start","-W","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER","-p",PACKAGE,timeout=45)
-            if not re.search(r"(?m)^Status:\s*ok\s*$",launch) or not shell("pidof",PACKAGE):
+            report["checks"]["activity_manager_status_ok"] = bool(re.search(r"(?m)^Status:\s*ok\s*$",launch))
+            if not report["checks"]["activity_manager_status_ok"]:
+                raise ValueError("Android activity manager did not confirm launch")
+            stage = "app_process"
+            if not shell("pidof",PACKAGE):
                 raise ValueError("app launch not verified")
+            stage = "foreground_activity"
             activities=shell("dumpsys","activity","activities")
             if not any(PACKAGE in line for line in activities.splitlines() if "mResumedActivity" in line or "topResumedActivity" in line):
                 raise ValueError("app foreground not verified")
+            stage = "synthetic_screen_capture"
             image=adb("-s",serial,"exec-out","screencap","-p",binary=True)
             if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image)>20*1024*1024:
                 raise ValueError("invalid screenshot evidence")
@@ -238,6 +266,14 @@ def smoke(args):
             report["status"]="PASS"
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         report["status"]="BLOCKED"
+        report["failure_stage"] = stage
+        if isinstance(exc,subprocess.CalledProcessError):
+            report["checks"]["failed_command_exit"] = exc.returncode
+            reported_error = exc.stderr or b""
+            if isinstance(reported_error,bytes):
+                reported_error = reported_error.decode("utf-8","replace")
+            error_flags = ("Permission denied","not debuggable","No such file","does not exist","not found","No activity")
+            report["checks"]["failure_diagnostic_class"] = next((key.lower() for key in error_flags if key.lower() in reported_error.lower()),"unclassified")
         report["reason"]=str(exc) if isinstance(exc,ValueError) else type(exc).__name__
     write_json(args.out/"smoke.json",report)
     print(report["status"],report["reason"] or "")

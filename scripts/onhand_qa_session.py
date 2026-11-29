@@ -8,6 +8,8 @@ import argparse
 import json
 import re
 import subprocess
+import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import onhand_virtual_eval as q
@@ -96,6 +98,61 @@ def capture_ui(serial, out):
         pass
     return observations
 
+def ui_nodes(serial):
+    # Foreground offline app only. Do not export complete XML trees or arbitrary visible text.
+    remote = "/data/local/tmp/onhand-virtual-ui.xml"
+    q.adb("-s",serial,"shell","uiautomator","dump",remote,timeout=20)
+    try:
+        data=q.adb("-s",serial,"exec-out","cat",remote,binary=True,timeout=12)
+        if len(data)>512*1024 or b"<!DOCTYPE" in data or b"<!ENTITY" in data:
+            raise ValueError("UI tree limit")
+        return list(ET.fromstring(data).iter("node"))
+    finally:
+        q.adb("-s",serial,"shell","rm","-f",remote)
+
+def only_control(nodes, description):
+    matches=[n for n in nodes if n.get("package")==q.PACKAGE and
+             description in (n.get("text"),n.get("content-desc")) and
+             n.get("enabled")=="true" and n.get("clickable")=="true"]
+    if len(matches)!=1:
+        return None
+    rect=re.fullmatch(r"\[(\d{1,5}),(\d{1,5})\]\[(\d{1,5}),(\d{1,5})\]",matches[0].get("bounds",""))
+    if not rect:
+        return None
+    x1,y1,x2,y2=map(int,rect.groups())
+    return ((x1+x2)//2,(y1+y2)//2) if x1<x2 and y1<y2 else None
+
+def functional_seed(serial):
+    steps=[]
+    stage="home_census"
+    try:
+        initial=ui_nodes(serial)
+        if not any(n.get("package")==q.PACKAGE for n in initial):
+            return {"status":"BLOCKED","failure_stage":stage,"steps":steps}
+        steps.append({"case":"foreground app window in accessibility hierarchy","status":"PASS"})
+        stage="open_drawer"
+        menu=only_control(initial,"Open chat history and menu")
+        if menu is None:
+            return {"status":"PARTIAL","failure_stage":stage,"steps":steps}
+        q.adb("-s",serial,"shell","input","tap",str(menu[0]),str(menu[1]))
+        time.sleep(0.5)
+        screen=ui_nodes(serial)
+        settings=only_control(screen,"Settings")
+        if settings is None:
+            return {"status":"PARTIAL","failure_stage":"drawer_settings","steps":steps}
+        steps.append({"case":"actual tap opens menu and exposes Settings","status":"PASS"})
+        stage="read_settings"
+        q.adb("-s",serial,"shell","input","tap",str(settings[0]),str(settings[1]))
+        time.sleep(0.5)
+        final=ui_nodes(serial)
+        found=any(n.get("package")==q.PACKAGE and n.get("text") in
+                  ("App language","Customize the interface and inference.") for n in final)
+        steps.append({"case":"actual tap opens settings and exposes a settings heading","status":"PASS" if found else "NOT_VERIFIED"})
+        return {"status":"PARTIAL","steps":steps,
+                "scope":"Only actual H/I navigation subcases; no feature score or full coverage."}
+    except (OSError, ValueError, subprocess.SubprocessError, ET.ParseError) as e:
+        return {"status":"BLOCKED","failure_stage":stage,"reason":type(e).__name__,"steps":steps}
+
 def execute(t, apk_dir, out):
     out.mkdir(parents=True,exist_ok=False)
     smoke_dir=out/"smoke"
@@ -111,11 +168,14 @@ def execute(t, apk_dir, out):
     if screenshot.is_file():
         ev.append(evidence(screenshot,out))
     observations=[]
+    functional={"status":"NOT_RUN","steps":[]}
     if code==0 and smoke.get("status")=="PASS":
         devices=[line.split()[0] for line in q.adb("devices").splitlines()[1:]
                  if len(line.split())>=2 and line.split()[1]=="device"]
         if len(devices)==1 and re.fullmatch(r"emulator-[0-9]+",devices[0]):
             observations=capture_ui(devices[0],out)
+            functional=functional_seed(devices[0])
+    q.write_json(out/"functional-seed.json",{**bind(t),**functional})
     q.write_json(out/"ui-observations.json",{"scope":"Automated screen capture only; not independent visual evaluation","observations":observations})
     identity=bind(t)
     reviews={}
