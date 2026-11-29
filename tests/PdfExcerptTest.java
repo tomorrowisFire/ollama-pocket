@@ -34,6 +34,28 @@ public final class PdfExcerptTest {
         ok(p.sourceName().contains("pages 13–13")&&p.partial,"page source range");
         try{new PdfExcerpt.Builder(3,4);throw new AssertionError("page range");}
         catch(IllegalArgumentException e){n++;}
+        // The old implementation counted a page whose body did not fit after its label.
+        PdfExcerpt.Builder boundary=new PdfExcerpt.Builder(3);
+        boundary.startPage(1);boundary.append("x".repeat(5978));boundary.endPage();
+        ok(boundary.canReadPage(),"last available page");
+        boundary.startPage(2);boundary.append("😀later");boundary.append("not a retained prefix");boundary.endPage();
+        AttachmentText.Result clipped=boundary.result("boundary.pdf");
+        ok(clipped.pdfExamined==2&&clipped.pdfTextPages==1,"no label-only readable page");
+        ok(!clipped.text.contains("[Page 2]")&&!clipped.text.contains("not a retained prefix"),"no fabricated or noncontiguous retained body");
+        ok(boundary.full()&&!boundary.canReadPage()&&clipped.partial,"stop after clipped body");
+        PdfExcerpt.Builder whitespace=new PdfExcerpt.Builder(1);
+        whitespace.startPage(1);whitespace.append(" ".repeat(6000)+"actual");whitespace.endPage();
+        try{whitespace.result("blank-prefix.pdf");throw new AssertionError("Label is not source evidence");}
+        catch(AttachmentText.Failure ex){ok(ex.problem==AttachmentText.Problem.PDF_NO_TEXT,"no visible retained text");}
+        PdfExcerpt.Builder split=new PdfExcerpt.Builder(1);
+        split.startPage(1);split.append("x".repeat(5989)+"😀tail");split.append("later");split.endPage();
+        AttachmentText.Result safe=split.result("unicode.pdf");
+        ok(safe.partial&&split.full()&&!safe.text.contains("later"),"surrogate clipping seals prefix");
+        ok(!Character.isHighSurrogate(safe.text.charAt(safe.text.length()-1)),"valid UTF-16 boundary");
+        PdfExcerpt.Builder malformed=new PdfExcerpt.Builder(1);
+        malformed.startPage(1);malformed.append("a"+(char)0xD800+"b");malformed.endPage();
+        AttachmentText.Result repaired=malformed.result("malformed.pdf");
+        ok(repaired.partial&&repaired.text.endsWith("a\uFFFDb"),"malformed input marked partial and normalized");
         System.out.println("PdfExcerptTest PASS: "+n+" assertions");
     }
 }

@@ -13,14 +13,14 @@ final class PdfExcerpt {
         private final int pages,first;
         private final StringBuilder out=new StringBuilder();
         private int examined,withText;
-        private boolean partial,started,hasText;
+        private boolean partial,started,hasText,exhausted;
         Builder(int pages){this(pages,1);}
         Builder(int pages,int first){
             if(pages<=0||!OcrPolicy.validPage(first)||first>pages)throw new IllegalArgumentException("Invalid page range");
             this.pages=pages;this.first=first;partial=first>1||pages>MAX_PAGES;
         }
         boolean canReadPage(){
-            return examined<Math.min(pages-first+1,MAX_PAGES)&&out.length()<AttachmentText.MAX_EXCERPT;
+            return !full()&&examined<Math.min(pages-first+1,MAX_PAGES);
         }
         void startPage(int index){
             if(started||!canReadPage()||index!=first+examined)throw new IllegalStateException("Unexpected page");
@@ -28,33 +28,50 @@ final class PdfExcerpt {
         }
         void append(String text){
             if(!started)throw new IllegalStateException("No page");
-            if(text==null||text.isEmpty())return;
-            // Treat control-only/whitespace-only blocks as no extractable text.
-            boolean useful=false;
-            for(int i=0;i<text.length();i++){
-                char c=text.charAt(i);
-                if(!Character.isWhitespace(c)&&!Character.isSpaceChar(c)&&!Character.isISOControl(c)&&c!='\uFFFD'){useful=true;break;}
+            if(exhausted||text==null||text.isEmpty()||!useful(text,text.length()))return;
+            if(!hasText){
+                String label="\n[Page "+(first+examined-1)+"]\n";
+                int end=prefixEnd(text,AttachmentText.MAX_EXCERPT-out.length()-label.length());
+                // Never count or emit a readable page when only its generated label,
+                // whitespace or an incomplete supplementary character would fit.
+                if(!useful(text,end)){partial=true;exhausted=true;return;}
+                add(label);hasText=true;withText++;
             }
-            if(!useful)return;
-            if(!hasText){hasText=true;withText++;add("\n[Page "+(first+examined-1)+"]\n");}
-            add(text);add("\n");
+            add(text);
+            if(!exhausted)add("\n");
+        }
+        private static int prefixEnd(String text,int room){
+            int end=Math.max(0,Math.min(room,text.length()));
+            if(end>0&&end<text.length()&&Character.isHighSurrogate(text.charAt(end-1))&&
+                    Character.isLowSurrogate(text.charAt(end)))end--;
+            return end;
+        }
+        private static boolean useful(String text,int end){
+            for(int i=0;i<end;){
+                int cp=text.codePointAt(i);i+=Character.charCount(cp);
+                if(cp>=0xD800&&cp<=0xDFFF||cp==0xFFFD)continue;
+                if(!Character.isWhitespace(cp)&&!Character.isSpaceChar(cp)&&!Character.isISOControl(cp))return true;
+            }
+            return false;
         }
         private void add(String text){
-            int room=AttachmentText.MAX_EXCERPT-out.length();
-            if(text.length()>room)partial=true;
-            int end=Math.max(0,Math.min(room,text.length()));
-            if(end>0&&Character.isHighSurrogate(text.charAt(end-1)))end--;
-            for(int i=0;i<end;i++){
-                char c=text.charAt(i);
-                out.append(Character.isISOControl(c)&&c!='\t'&&c!='\n'&&c!='\r'?' ':c);
+            if(exhausted)return;
+            int end=prefixEnd(text,AttachmentText.MAX_EXCERPT-out.length());
+            for(int i=0;i<end;){
+                int cp=text.codePointAt(i);i+=Character.charCount(cp);
+                if(cp>=0xD800&&cp<=0xDFFF){out.append('\uFFFD');partial=true;}
+                else if(Character.isISOControl(cp)&&cp!='\t'&&cp!='\n'&&cp!='\r')out.append(' ');
+                else out.appendCodePoint(cp);
             }
+            // A clipped prefix must not silently admit a later noncontiguous block.
+            if(end<text.length()){partial=true;exhausted=true;}
         }
         void endPage(){
             if(!started)throw new IllegalStateException("No page");
             if(!hasText)partial=true;
             started=false;
         }
-        boolean full(){return out.length()>=AttachmentText.MAX_EXCERPT;}
+        boolean full(){return exhausted||out.length()>=AttachmentText.MAX_EXCERPT;}
         void markPartial(){partial=true;}
         int total(){return pages;}
         int examined(){return examined;}
