@@ -108,7 +108,9 @@ public final class MainActivity extends Activity {
     private boolean starterNeedsModel;
     private LinearLayout starterPanel;
     private Button latestButton;
-    private TextView draftBudgetView;
+    private TextView draftBudgetView, attachmentStatusView;
+    private int attachmentStatusRes;
+    private String attachmentStatusScope="";
     private boolean followWanted=true,programmaticScroll;
     private long scrollRevision;
     private TextView voiceStateView,voicePartialView;
@@ -1286,6 +1288,11 @@ public final class MainActivity extends Activity {
         margin(composer, localChatContent, 4, 2);
         draftBudgetView=text("",11,MUTED,false);draftBudgetView.setVisibility(View.GONE);draftBudgetView.setGravity(Gravity.END);
         margin(draftBudgetView,localChatContent,0,2);
+        attachmentStatusView=text("",13,DANGER,false);
+        attachmentStatusView.setVisibility(View.GONE);
+        attachmentStatusView.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        attachmentStatusView.setSaveEnabled(false);
+        margin(attachmentStatusView,localChatContent,0,4);
         chatInput.addTextChangedListener(new TextWatcher(){
             @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
             @Override public void onTextChanged(CharSequence s,int start,int before,int count){updateDraftBudget();}
@@ -3971,6 +3978,7 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
     private void loadHistory() {
+        clearAttachmentStatus();
         String nextScope=historyKey();
         if(voice!=null&&!nextScope.equals(loadedHistoryScope))voice.cancel();
         loadedHistoryScope=nextScope;
@@ -4232,7 +4240,20 @@ public final class MainActivity extends Activity {
     private void refreshLatestButton(){
         if(latestButton!=null)latestButton.setVisibility(!isHomeConversation()&&!cloudMode&&activeTab==0&&!followsLatest()?View.VISIBLE:View.GONE);
     }
+    private void clearAttachmentStatus(){
+        attachmentStatusRes=0;attachmentStatusScope="";
+        paintAttachmentStatus();
+    }
+    private void paintAttachmentStatus(){
+        if(attachmentStatusView==null)return;
+        boolean visible=attachmentStatusRes!=0&&activeTab==0&&!guestOnly&&!cloudMode&&!deepMode&&
+            attachmentStatusScope.equals(loadedHistoryScope);
+        attachmentStatusView.setVisibility(visible?View.VISIBLE:View.GONE);
+        if(visible)attachmentStatusView.setText(attachmentStatusRes);
+        else attachmentStatusView.setText("");
+    }
     private void updateDraftBudget(){
+        paintAttachmentStatus();
         if(chatInput==null||draftBudgetView==null)return;
         int chars=chatInput.length(),max=LocalChatTurns.MAX_PROMPT;
         boolean show=ChatWorkspacePolicy.showDraftBudget(chars,max);
@@ -4853,6 +4874,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void openAttachmentPicker(String scope,boolean ocr,int script,int page,int segment,int encoding){
+        clearAttachmentStatus();
         if(guestOnly||isUiBusy()||cloudMode||deepMode||!ownsLoadedScope()||!scope.equals(loadedHistoryScope))return;
         if(normalAttachmentPresent()){toast(getString(R.string.normal_one_attachment));return;}
         attachmentScope=scope;attachmentOcr=ocr;attachmentOcrScript=script;attachmentOcrPage=page;attachmentSegment=segment;attachmentEncoding=encoding;
@@ -4936,7 +4958,12 @@ public final class MainActivity extends Activity {
                 if(guestOnly||cloudMode||deepMode||isUiBusy()||!ownsLoadedScope()||!scope.equals(loadedHistoryScope)||activeTab!=0){
                     toast(getString(R.string.attachment_scope_changed));return;
                 }
-                if(preview==null){toast(getString(fail));return;}
+                if(preview==null){
+                    if(fail==R.string.attachment_too_large&&attachmentStatusView!=null){
+                        attachmentStatusRes=fail;attachmentStatusScope=scope;paintAttachmentStatus();
+                    }else toast(getString(fail));
+                    return;
+                }
                 showAttachmentPreview(scope,preview);
             });
         });}catch(RuntimeException rejected){
