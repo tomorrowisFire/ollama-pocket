@@ -45,6 +45,34 @@ def completed_visible_answer(nodes):
     return valid[0][1] if valid and (len(valid)==1 or valid[0][0]>valid[1][0]) else None
 
 
+def edit_action(nodes, phrase):
+    own=[n for n in nodes if n.get("package")==q.PACKAGE]
+    parent={child:node for node in own for child in node if child.tag=="node"}
+    pts=[]
+    for n in own:
+        if n.get("class")!="android.widget.TextView" or n.get("text")!=phrase:continue
+        container=parent.get(n)
+        if container is None:continue
+        pt=qa.only_control(list(container.iter("node")),"Edit question")
+        if pt:pts.append(pt)
+    return pts[0] if len(pts)==1 else None
+
+
+def find_original_edit(serial, is_current_chat, phrase):
+    for _ in range(18):
+        ns=qa.ui_nodes(serial)
+        if not is_current_chat(ns):return None
+        point=edit_action(ns,phrase)
+        if point:return point
+        r=transcript_scroll_point(ns)
+        if r is None:return None
+        x1,y1,x2,y2=r;x=x1+(x2-x1)*9//10
+        q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+(y2-y1)*2//10),
+            str(x),str(y1+(y2-y1)*8//10),"330",timeout=8)
+        time.sleep(.3)
+    return None
+
+
 def user_messages(nodes):
     own=[n for n in nodes if n.get("package")==q.PACKAGE]
     parent={child:node for node in own for child in node if child.tag=="node"}
@@ -227,6 +255,55 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     found=history_prompt_scan(serial,empty_chat,PROMPTS)
     receipt["cold_exact_user_rows"]=[i for i,p in enumerate(PROMPTS,1) if p in found]
     need(set(PROMPTS).issubset(found),"three known completed user rows not confirmed cold")
+    receipt["three_turn_cold_proof"]="PASS"
+    receipt["followup"]={"status":"INCOMPLETE"}
+    ep=find_original_edit(serial,empty_chat,PROMPTS[0])
+    need(ep is not None,"exact original user edit action absent")
+    qa.tap(serial,ep)
+    branch_notice="A new local conversation will use the history before this question. The original conversation and later answers are kept."
+    def modal_edit(ns):
+        return qa.own_text(ns,"Edit question") and qa.own_text(ns,branch_notice) and qa.composer(ns,PROMPTS[0])
+    edit=seen(modal_edit,"matching original question edit sheet not observed")
+    # Verified editor and ordinary navigation only. No branch construction or network.
+    qa.tap(serial,qa.composer(edit,PROMPTS[0]))
+    q.adb("-s",serial,"shell","input","keyevent","KEYCODE_MOVE_END",timeout=8)
+    q.adb("-s",serial,"shell","input","text","%sEDIT-FIXTURE",timeout=8)
+    edited=seen(lambda ns:qa.own_text(ns,"Edit question") and qa.composer(ns,PROMPTS[0]+" EDIT-FIXTURE")
+        and (qa.only_control(ns,"Cancel") or qa.only_control(ns,"CANCEL")), "edited synthetic field or Cancel not observed")
+    qa.tap(serial,qa.only_control(edited,"Cancel") or qa.only_control(edited,"CANCEL"))
+    after_edit=read_completed_transcript(serial,empty_chat,receipt,"after_edit_cancel",expected=witness)
+    need(after_edit is not None,"original completed reply not observed after edit cancel")
+    receipt["followup"]["edited_original_then_cancel_preserved_digest"]=True
+    verify_offline()
+    stopped_prompt="In a distant garden a girl saw the tall oak tree."
+    ns=seen(empty_chat,"ordinary draft absent after canceled edit")
+    qa.tap(serial,qa.composer(ns));q.adb("-s",serial,"shell","input","text",stopped_prompt.replace(" ","%s"))
+    ns=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt) and qa.only_control(n,"Send"),
+            "known stop-test prompt not ready")
+    qa.tap(serial,qa.only_control(ns,"Send"))
+    pending,_=qa.wait_ui(serial,lambda n:correct_chat(n) and qa.composer(n) and qa.only_control(n,"Stop"),tries=8)
+    receipt["followup"]["exact_stop_seen_while_generating"]=pending is not None
+    if pending is None:
+        receipt["followup"]["stop"]="NOT_OBSERVED"
+        raise ValueError("exact active Stop was not observed")
+    qa.tap(serial,qa.only_control(pending,"Stop"))
+    recovered=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt)
+       and qa.only_control(n,"Stop") is None,"actual stopped draft was not restored",tries=12)
+    receipt["followup"]["exact_draft_restored_after_stop"]=True
+    receipt["followup"]["known_cancellation_message_visible"]=any("[Generation stopped]" in node.get("text","")
+       or "Incomplete answers are not added to future context." in node.get("text","")
+       for node in recovered if node.get("package")==q.PACKAGE)
+    pid0=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
+    need(re.fullmatch(r"[1-9]\d{0,6}",pid0) is not None,"known process preceding stop restore absent")
+    q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
+    need(q.launch_explicit(serial)["status"]=="PASS","stop test cold launch failed")
+    pid1=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
+    need(re.fullmatch(r"[1-9]\d{0,6}",pid1) and pid1!=pid0,"stop recovery new process not confirmed")
+    seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt)
+       and qa.only_control(n,"Stop") is None,"stopped draft not recovered across actual cold",tries=14)
+    receipt["followup"]["stopped_draft_persisted_in_new_process"]=True
+    receipt["followup"]["status"]="PASS"
+
     verify_offline()
     receipt["status"]="PASS"
 
@@ -287,6 +364,13 @@ def main():
                    "exact plain synthetic question or Send absent":"plain_prompt_control",
                    "actual completed assistant answer distinct from previous not observed":"assistant_completion",
                    "three known completed user rows not confirmed cold":"cold_transcript_user_rows",
+                   "exact original user edit action absent":"exact_edit_selector",
+                   "matching original question edit sheet not observed":"original_edit_sheet",
+                   "edited synthetic field or Cancel not observed":"edited_partial_and_cancel",
+                   "original completed reply not observed after edit cancel":"after_edit_cancel_digest",
+                   "exact active Stop was not observed":"stop_running_not_observed",
+                   "actual stopped draft was not restored":"stop_draft_return",
+                   "stopped draft not recovered across actual cold":"cold_draft_return",
                    "cold launch failed":"cold_launch",
                    "actual cold view did not reproduce answer digest":"cold_answer",
                    "offline no longer verified":"offline_lock"}
