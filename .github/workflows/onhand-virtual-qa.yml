@@ -52,24 +52,58 @@ jobs:
             # Use the same SDK root resolution as the existing successful Android builds.
             yes | "$sdkmanager" --licenses >/dev/null || true
             "$sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'build-tools;35.0.0'
-            printf 'no\n' | "$avdmanager" create avd --force --name OnHandQa35 --package 'system-images;android-35;google_apis;x86_64'
+            # SDK and emulator must share the same explicit, runner-private AVD directory.
+            user_home="$RUNNER_TEMP/onhand-android-user"
+            avd_home="$user_home/avd"
+            mkdir -p "$avd_home"
+            export ANDROID_USER_HOME="$user_home" ANDROID_EMULATOR_HOME="$user_home" ANDROID_AVD_HOME="$avd_home"
+            echo "ANDROID_USER_HOME=$user_home" >> "$GITHUB_ENV"
+            echo "ANDROID_EMULATOR_HOME=$user_home" >> "$GITHUB_ENV"
+            echo "ANDROID_AVD_HOME=$avd_home" >> "$GITHUB_ENV"
+            printf 'no\n' | "$avdmanager" create avd --force --name OnHandQa35 --path "$avd_home/OnHandQa35.avd" --package 'system-images;android-35;google_apis;x86_64'
+            test -s "$avd_home/OnHandQa35.ini"
+            test -s "$avd_home/OnHandQa35.avd/config.ini"
+            "$sdk/emulator/emulator" -list-avds | grep -Fx OnHandQa35
             "$sdk/emulator/emulator" -accel-check
           } 2>&1 | tee "$RUNNER_TEMP/onhand-qa/provision.log"
       - name: Boot isolated emulator and run actual APK smoke
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          test "$ANDROID_AVD_HOME" = "$RUNNER_TEMP/onhand-android-user/avd"
+          test -s "$ANDROID_AVD_HOME/OnHandQa35.ini"
+          test -s "$ANDROID_AVD_HOME/OnHandQa35.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx OnHandQa35
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd OnHandQa35 -wipe-data -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096 -cores 2 >"$RUNNER_TEMP/onhand-qa/emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd OnHandQa35 -port 5554 -wipe-data -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096 -cores 2 >"$RUNNER_TEMP/onhand-qa/emulator.log" 2>&1 &
           emu=$!
           trap 'kill "$emu" 2>/dev/null || true' EXIT
-          timeout 420 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 5; done'
-          adb shell input keyevent KEYCODE_WAKEUP
-          adb shell wm dismiss-keyguard
-          adb shell cmd connectivity airplane-mode enable
-          adb shell svc wifi disable
-          adb shell svc data disable
-          adb shell settings put global mobile_data 0
+          deadline=$((SECONDS+420))
+          booted=0
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$emu" 2>/dev/null; then
+              echo "Emulator exited before boot completed" | tee -a "$RUNNER_TEMP/onhand-qa/boot-status.log"
+              tail -n 80 "$RUNNER_TEMP/onhand-qa/emulator.log"
+              exit 1
+            fi
+            if boot=$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') && [ "$boot" = 1 ]; then
+              booted=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$booted" != 1 ]; then
+            echo "Emulator remained alive but Android boot did not complete" | tee -a "$RUNNER_TEMP/onhand-qa/boot-status.log"
+            tail -n 80 "$RUNNER_TEMP/onhand-qa/emulator.log"
+            exit 124
+          fi
+          echo "Android boot completed" | tee -a "$RUNNER_TEMP/onhand-qa/boot-status.log"
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
+          adb -s emulator-5554 shell cmd connectivity airplane-mode enable
+          adb -s emulator-5554 shell svc wifi disable
+          adb -s emulator-5554 shell svc data disable
+          adb -s emulator-5554 shell settings put global mobile_data 0
           python scripts/onhand_qa_session.py execute --target docs/onhand-virtual-target.json --apk-dir "$RUNNER_TEMP/onhand-apk" --out "$RUNNER_TEMP/onhand-qa/session"
       - name: Preserve bounded synthetic QA evidence
         if: always()
