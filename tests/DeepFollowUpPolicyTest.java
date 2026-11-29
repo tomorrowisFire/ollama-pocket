@@ -38,8 +38,10 @@ public final class DeepFollowUpPolicyTest {
         reject(()->session.prepare("[D1-S1] [D2-S1] [D3-S1] [D4-S1] [D5-S1]",-1));
         ok(session.prepare("［D20-S1］",19).evidence.get(0).id.equals("D20-S1"));
         var stale=session.prepare("Other question",0);
+        ok(first.dispatchable()&&stale.dispatchable());
         var t=session.commit(first,"42톤 [D20-S1], unavailable [D99-S1]");
         ok(t.citations.valid.equals(List.of("D20-S1"))&&t.citations.unknown.equals(List.of("D99-S1")));
+        ok(!first.dispatchable()&&!stale.dispatchable());
         reject(()->session.commit(first,"duplicate"));reject(()->session.commit(stale,"stale"));
         var second=session.prepare("그 수치는 무엇인가?",19);
         ok(second.evidence.size()==1&&second.evidence.get(0).id.equals("D20-S1"));
@@ -53,7 +55,7 @@ public final class DeepFollowUpPolicyTest {
         reject(()->session.prepare("x".repeat(301),-1));
         var valid=session.prepare("question",19);
         reject(()->session.commit(valid,"bad\u0000output"));
-        ok(session.current(valid)&&session.count()==2);
+        ok(session.current(valid)&&valid.dispatchable()&&session.count()==2);
         for(int i=0;i<30;i++)session.commit(session.prepare("next "+i,19),"reply [D20-S1]");
         ok(session.count()==32&&session.turns().size()==24&&session.turns().get(0).number==9);
         ok(session.transcript().contains("retained 24 of 32")&&session.transcript().contains("Supplied source ranges"));

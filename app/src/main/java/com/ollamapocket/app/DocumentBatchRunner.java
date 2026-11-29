@@ -81,7 +81,7 @@ final class DocumentBatchRunner {
     /** One reviewed deep follow-up. The access pass was checked at dispatch by the UI;
      * expiry never changes a running request's existing safety deadline. */
     String runFollowUp(DeepFollowUpPolicy.Request request)throws Exception{
-        if(request==null||request.evidence.isEmpty()||request.evidence.size()>DeepFollowUpPolicy.MAX_EVIDENCE||
+        if(request==null||!request.dispatchable()||request.evidence.isEmpty()||request.evidence.size()>DeepFollowUpPolicy.MAX_EVIDENCE||
                 !DocumentBatchPolicy.fits(request.prompt,DeepFollowUpPolicy.TOKENS))
             throw new IllegalArgumentException("No fitting follow-up evidence");
         return runSingle(request.prompt,DeepFollowUpPolicy.MAX_ANSWER,DeepFollowUpPolicy.TOKENS,DeepFollowUpPolicy.MAX_MILLIS);

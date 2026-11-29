@@ -67,6 +67,8 @@ final class DeepFollowUpPolicy {
             this.owner=owner;this.revision=revision;this.question=question;this.source=source;
             this.prompt=prompt;this.legacyCitationPolicy=legacyCitationPolicy;this.evidence=Collections.unmodifiableList(new ArrayList<>(evidence));
         }
+        /** Restored, consumed, or superseded requests are not live inference permissions. */
+        boolean dispatchable(){return !legacyCitationPolicy&&owner.current(this)&&AttachmentText.hasContent(prompt);}
     }
     static final class Turn {
         final long number;
@@ -84,7 +86,7 @@ final class DeepFollowUpPolicy {
     }
     static final class Session {
         final DocumentBatchReport report;
-        private long revision;
+        private volatile long revision;
         private final List<Turn> turns=new ArrayList<>();
         Session(DocumentBatchReport report){
             if(report==null)throw new IllegalArgumentException("Report required");
