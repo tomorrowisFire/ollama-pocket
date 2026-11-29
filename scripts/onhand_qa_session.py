@@ -72,16 +72,27 @@ def capture_ui(serial, out):
     observations = []
     for name, width, height, dpi in (("phone",1080,2160,440),("tablet",1600,2560,320),
                                     ("landscape",2160,1080,320)):
+        stage="request_override"
         try:
             q.adb("-s",serial,"shell","wm","size",f"{width}x{height}")
             q.adb("-s",serial,"shell","wm","density",str(dpi))
+            stage="launch"
             launch=q.launch_explicit(serial)
             if launch["status"] != "PASS":
                 raise ValueError("Profile launcher was not confirmed")
+            stage="verify_override"
             size=q.adb("-s",serial,"shell","wm","size")
             density=q.adb("-s",serial,"shell","wm","density")
-            if f"Override size: {width}x{height}" not in size.splitlines() or f"Override density: {dpi}" not in density.splitlines():
-                raise ValueError("Profile override was not confirmed")
+            receipt={"size":re.findall(r"(?m)^(?:Physical|Override) size: (\d{2,5}x\d{2,5})\s*$",size),
+                     "density":re.findall(r"(?m)^(?:Physical|Override) density: (\d{2,4})\s*$",density)}
+            same_size=f"Override size: {width}x{height}" in size.splitlines()
+            same_density=f"Override density: {dpi}" in density.splitlines()
+            if not (same_size and same_density):
+                observations.append({"profile":name,"status":"BLOCKED","failure_stage":stage,
+                                     "size_override_verified":same_size,"density_override_verified":same_density,
+                                     "display_values":receipt})
+                continue
+            stage="capture"
             time.sleep(0.8)
             image=q.adb("-s",serial,"exec-out","screencap","-p",binary=True)
             if not image.startswith(b"\x89PNG\r\n\x1a\n") or len(image)>20*1024*1024:
@@ -99,7 +110,7 @@ def capture_ui(serial, out):
                                  "image_distinct": all(old.get("screenshot",{}).get("sha256") != q.sha256(path)
                                                        for old in observations)})
         except (OSError,ValueError,subprocess.SubprocessError) as exc:
-            observations.append({"profile":name,"status":"BLOCKED","reason":type(exc).__name__})
+            observations.append({"profile":name,"status":"BLOCKED","failure_stage":stage,"reason":type(exc).__name__})
     try:
         q.adb("-s",serial,"shell","wm","size","reset")
         q.adb("-s",serial,"shell","wm","density","reset")
@@ -201,6 +212,90 @@ def functional_seed(serial):
     except (OSError, ValueError, subprocess.SubprocessError, ET.ParseError) as e:
         return failed(type(e).__name__)
 
+LOCALES = {
+    "en": ("Open chat history and menu","Settings","App language","System default",
+           "Customize the interface and inference."),
+    "ko": ("대화 목록과 앱 메뉴 열기","설정","앱 언어","시스템 기본값",
+           "앱 화면과 추론 방식을 원하는 대로 설정하세요."),
+}
+
+def tap(serial,point):
+    if point is None:
+        raise ValueError("Expected unambiguous own-package control")
+    q.adb("-s",serial,"shell","input","tap",str(point[0]),str(point[1]))
+
+def language_value(nodes, language_name, label):
+    return only_control(nodes,language_name+" "+label) or only_control(nodes,language_name+"\n"+label)
+
+def settings_at(serial,key):
+    menu,pane,_,_,intro=LOCALES[key]
+    def inside(nodes):
+        return any(node.get("package")==q.PACKAGE and node.get("text")==intro for node in nodes)
+    nodes,reason=wait_ui(serial,lambda nodes:inside(nodes) or only_control(nodes,menu) is not None)
+    if nodes is None:
+        return None,reason
+    if inside(nodes):
+        return nodes,None
+    if only_control(nodes,pane) is None:
+        tap(serial,only_control(nodes,menu))
+        nodes,reason=wait_ui(serial,lambda nodes:only_control(nodes,pane) is not None)
+        if nodes is None:
+            return None,reason
+    tap(serial,only_control(nodes,pane))
+    return wait_ui(serial,inside)
+
+def language_transition(serial,current_key,current_value,next_choice,next_key,next_value):
+    nodes,reason=settings_at(serial,current_key)
+    if nodes is None:
+        return False,reason
+    label=LOCALES[current_key][2]
+    point=language_value(nodes,label,current_value)
+    if point is None:
+        return False,"unambiguous_current_language_setting_not_visible"
+    tap(serial,point)
+    def option(panel):
+        # A native single-choice picker has an app-owned title plus a unique row.
+        return (any(n.get("package")==q.PACKAGE and n.get("text")==label for n in panel) and
+                only_control(panel,next_choice) is not None)
+    choices,reason=wait_ui(serial,option)
+    if choices is None:
+        return False,"language_choice_not_visible:"+str(reason)
+    tap(serial,only_control(choices,next_choice))
+    after,reason=settings_at(serial,next_key)
+    if after is None:
+        return False,"translated_settings_not_visible:"+str(reason)
+    return (True,None) if language_value(after,LOCALES[next_key][2],next_value) else (False,"new_setting_value_not_visible")
+
+def locale_seed(serial):
+    """Exercise the real Android dialog, translated panel, restart, and undo on the disposable profile."""
+    steps=[]
+    stage="en_system_to_ko"
+    try:
+        for source,value,choice,target,target_value,stage in (
+            ("en",LOCALES["en"][3],"한국어","ko","한국어","en_system_to_ko"),
+            ("ko","한국어","English","en","English","ko_to_en_explicit")):
+            passed,reason=language_transition(serial,source,value,choice,target,target_value)
+            if not passed:
+                return {"status":"PARTIAL","failure_stage":stage,"reason":reason,"steps":steps}
+            steps.append({"case":stage,"status":"PASS"})
+        stage="explicit_english_cold_restart"
+        q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
+        if q.launch_explicit(serial)["status"] != "PASS":
+            return {"status":"PARTIAL","failure_stage":stage,"reason":"restart_not_confirmed","steps":steps}
+        nodes,reason=settings_at(serial,"en")
+        if nodes is None or language_value(nodes,LOCALES["en"][2],"English") is None:
+            return {"status":"PARTIAL","failure_stage":stage,"reason":reason or "explicit_setting_not_restored","steps":steps}
+        steps.append({"case":stage,"status":"PASS"})
+        stage="restore_system_default"
+        passed,reason=language_transition(serial,"en","English",LOCALES["en"][3],"en",LOCALES["en"][3])
+        if not passed:
+            return {"status":"PARTIAL","failure_stage":stage,"reason":reason,"steps":steps}
+        steps.append({"case":stage,"status":"PASS"})
+        return {"status":"PARTIAL","steps":steps,"scope":"KO and EN actual settings only; additional locale paths untested."}
+    except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError) as e:
+        return {"status":"PARTIAL","failure_stage":stage,"reason":type(e).__name__,"steps":steps}
+
+
 def execute(t, apk_dir, out):
     out.mkdir(parents=True,exist_ok=False)
     smoke_dir=out/"smoke"
@@ -217,13 +312,17 @@ def execute(t, apk_dir, out):
         ev.append(evidence(screenshot,out))
     observations=[]
     functional={"status":"NOT_RUN","steps":[]}
+    locale={"status":"NOT_RUN","steps":[]}
     if code==0 and smoke.get("status")=="PASS":
         devices=[line.split()[0] for line in q.adb("devices").splitlines()[1:]
                  if len(line.split())>=2 and line.split()[1]=="device"]
         if len(devices)==1 and re.fullmatch(r"emulator-[0-9]+",devices[0]):
             functional=functional_seed(devices[0])
+            if len(functional["steps"]) >= 3 and functional["steps"][-1]["case"] == "actual tap opens settings and exposes a settings heading":
+                locale=locale_seed(devices[0])
             observations=capture_ui(devices[0],out)
     q.write_json(out/"functional-seed.json",{**bind(t),**functional})
+    q.write_json(out/"locale-seed.json",{**bind(t),**locale})
     q.write_json(out/"ui-observations.json",{"scope":"Automated screen capture only; not independent visual evaluation","observations":observations})
     identity=bind(t)
     reviews={}
