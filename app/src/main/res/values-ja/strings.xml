@@ -1504,4 +1504,10 @@
     <string name="deep_session_recovery_conflict">保存内容が変更されたか存在しません</string>
     <string name="deep_session_conflict_notice">保存済みのコピーはすべて保持し、現在の作業領域との関連付けだけを解除しますか？その後、新しいコピーを明示的に保存できます。</string>
     <string name="deep_session_recovery_detached">前回の保存との関連付けを解除しました</string>
+    <string name="deep_session_modified">更新日時 %1$s</string>
+    <string name="deep_session_modified_unknown">更新日時を確認できません</string>
+    <string name="deep_session_size_unverified">サイズは範囲内・未認証</string>
+    <string name="deep_session_size_short">ファイルが短すぎるため復元できません</string>
+    <string name="deep_session_size_large">確認可能なサイズを超過・保存済みコピーを保持</string>
+    <string name="deep_session_read_failed">選択したセッションを読み取るか認証できません。保存済みコピーは保持されます。</string>
 </resources>

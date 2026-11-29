@@ -1504,4 +1504,10 @@
     <string name="deep_session_recovery_conflict">儲存副本已變更或不存在</string>
     <string name="deep_session_conflict_notice">保留所有已儲存副本，僅解除目前工作區與上次儲存的關聯？之後可手動儲存新副本。</string>
     <string name="deep_session_recovery_detached">已解除上次儲存的關聯</string>
+    <string name="deep_session_modified">修改時間 %1$s</string>
+    <string name="deep_session_modified_unknown">無法取得修改時間</string>
+    <string name="deep_session_size_unverified">大小符合限制，尚未驗證</string>
+    <string name="deep_session_size_short">檔案過短，無法還原</string>
+    <string name="deep_session_size_large">檔案超過審查大小限制，已保留</string>
+    <string name="deep_session_read_failed">無法讀取或驗證選取的工作階段。已儲存的副本保持不變。</string>
 </resources>

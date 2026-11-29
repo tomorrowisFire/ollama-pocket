@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r018-read-only-save-recovery-candidate",
+  "revision": "F12-file-intake-r019-session-metadata-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "857786ba3be47d7d6c08adc48ede5323a35b2a4d",
+  "priorCandidate": "74af4159fc2bbf67e41334b76c17f27711f633e6",
   "modules": [
     {
       "stage": "A-text",
@@ -179,7 +179,11 @@
     {
       "stage": "AT-save-uncertainty-receipt",
       "sha": "273d3078d8029fd553eb61feb47d89d5414b1377"
+    },
+    {
+      "stage": "AU-catalog-metadata",
+      "sha": "55c1ad0f17fd05befe18816286a3d206df5bd902"
     }
   ],
-  "reason": "r016 exact required six jobs PASS; official promotion confirmed and official push revalidation pending. Preserve detached r017; add AT host-tested receipt classification, explicit read-only same-ID recovery UI, eight labels across five locales and exact test/scope gate. Only matching authenticated payload may confirm prior saved state; no automatic write or delete, conflict requires separate confirmation to detach in-memory association. AT host 29/29 PASS; combined CI and Android UI/process death NOT_RUN."
+  "reason": "Preserve r018; integrate AU newest-modified metadata with full opaque ID, localized modified time and file size, explicit size-unverified/too-short/oversized states, read failure message and refusal of unavailable operations. Exact reviewed discard and authenticated restore unchanged. AU extended existing host fixture 43/43 PASS, tested blobs matched. Six labels across five locales and exact source guards/scope. Combined CI, actual Android UI/process death and independent review NOT_RUN. r017 validation currently required before promotion of subsequent candidates."
 }

@@ -622,26 +622,48 @@ final class DocumentBatchUi {
     private void privateFailure(){
         status.setText(R.string.deep_session_failed);toast(R.string.deep_session_failed);
     }
+    private int privateSessionSizeLabel(DeepSessionCheckpointCatalog.Entry entry){
+        switch(entry.sizeState){
+            case TOO_SHORT:return R.string.deep_session_size_short;
+            case TOO_LARGE:return R.string.deep_session_size_large;
+            default:return R.string.deep_session_size_unverified;
+        }
+    }
+    private String privateSessionLabel(DeepSessionCheckpointCatalog.Entry entry){
+        String when=s(R.string.deep_session_modified_unknown);
+        if(entry.modifiedMillis>0){
+            java.util.Date date=new java.util.Date(entry.modifiedMillis);
+            when=owner.getString(R.string.deep_session_modified,
+                android.text.format.DateFormat.getDateFormat(owner).format(date)+" "+
+                android.text.format.DateFormat.getTimeFormat(owner).format(date));
+        }
+        return when+" · "+android.text.format.Formatter.formatFileSize(owner,entry.bytes)+
+            "\n"+s(privateSessionSizeLabel(entry))+"\n"+entry.workspace;
+    }
     private void browsePrivateSessions(boolean discard){
         if(!privateUiReady()||confirmation!=null||(!discard&&!emptyPrivateWorkspace()))return;
         status.setText(R.string.deep_session_choose);
         work((lease,screen,main)->{
             check();
             DeepSessionCheckpointCatalog catalog=DeepSessionAndroidStorage.catalog(owner);
-            List<String> ids=catalog==null?java.util.Collections.emptyList():catalog.list();
-            check();return ids;
-        },ids->{
+            List<DeepSessionCheckpointCatalog.Entry> entries=catalog==null?java.util.Collections.emptyList():catalog.entries();
+            check();return entries;
+        },entries->{
             if(cancelRequested||!privateUiReady()||(!discard&&!emptyPrivateWorkspace()))return;
-            if(ids.isEmpty()){status.setText(R.string.deep_session_empty);return;}
-            final String[] choices=ids.toArray(new String[0]);
+            if(entries.isEmpty()){status.setText(R.string.deep_session_empty);return;}
+            final String[] choices=new String[entries.size()];
+            for(int i=0;i<choices.length;i++)choices[i]=privateSessionLabel(entries.get(i));
             AlertDialog chooser=new AlertDialog.Builder(owner)
                 .setTitle(discard?R.string.deep_session_delete:R.string.deep_session_restore)
                 .setItems(choices,(d,w)->{
                     if(confirmation!=d||!privateUiReady()||w<0||w>=choices.length||
                             (!discard&&!emptyPrivateWorkspace()))return;
-                    String id=choices[w];
+                    DeepSessionCheckpointCatalog.Entry entry=entries.get(w);
                     d.dismiss();
-                    if(discard)reviewPrivateDiscard(id);else readPrivateSession(id);
+                    if((!discard&&!entry.canRestore())||(discard&&!entry.canReviewDiscard())){
+                        status.setText(privateSessionSizeLabel(entry));toast(privateSessionSizeLabel(entry));return;
+                    }
+                    if(discard)reviewPrivateDiscard(entry.workspace);else readPrivateSession(entry.workspace);
                 }).setNegativeButton(R.string.cancel,null).create();
             confirmation=chooser;chooser.setOnDismissListener(d->{if(confirmation==chooser)confirmation=null;});
             chooser.show();secure(chooser);WorkbenchWindow.fitCompact(owner,chooser);
@@ -674,7 +696,10 @@ final class DocumentBatchUi {
                 if(!privateUiReady()||!emptyPrivateWorkspace())return;
                 applyPrivateSession(loaded);
             });
-        },error->privateFailure());
+        },error->{
+            if(cancelRequested){status.setText(R.string.batch_stopped);return;}
+            status.setText(R.string.deep_session_read_failed);toast(R.string.deep_session_read_failed);
+        });
     }
     /** Only a reviewed, authenticated and decoded terminal snapshot can reach this method. */
     private void applyPrivateSession(LoadedPrivateSession loaded){

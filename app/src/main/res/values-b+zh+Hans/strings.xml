@@ -1504,4 +1504,10 @@
     <string name="deep_session_recovery_conflict">保存副本已变更或不存在</string>
     <string name="deep_session_conflict_notice">保留所有已保存副本，仅解除当前工作区与上次保存的关联？之后可手动保存新副本。</string>
     <string name="deep_session_recovery_detached">已解除上次保存的关联</string>
+    <string name="deep_session_modified">修改于 %1$s</string>
+    <string name="deep_session_modified_unknown">无法获取修改时间</string>
+    <string name="deep_session_size_unverified">大小符合限制，尚未认证</string>
+    <string name="deep_session_size_short">文件过短，无法恢复</string>
+    <string name="deep_session_size_large">文件超过审查大小限制，已保留</string>
+    <string name="deep_session_read_failed">无法读取或认证所选会话。已保存的副本保持不变。</string>
 </resources>

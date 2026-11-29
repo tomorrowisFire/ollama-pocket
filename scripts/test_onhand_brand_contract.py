@@ -172,9 +172,17 @@ assert "uncertainSave!=receipt" in recovery_private
 assert "store.write(" not in recovery_private and "discardReviewed(" not in recovery_private
 assert "case CONFLICT:" in recovery_private and "confirm(R.string.deep_session_recovery_conflict," in recovery_private
 
+catalog_private=deep_batch.split("private int privateSessionSizeLabel(",1)[1].split("private void readPrivateSession(",1)[0]
+assert "catalog.entries()" in catalog_private
+assert "entry.workspace" in catalog_private and "entry.modifiedMillis" in catalog_private
+assert "formatFileSize(owner,entry.bytes)" in catalog_private
+assert "(!discard&&!entry.canRestore())||(discard&&!entry.canReviewDiscard())" in catalog_private
+assert "reviewPrivateDiscard(entry.workspace);else readPrivateSession(entry.workspace)" in catalog_private
+assert "DeepSessionPayload.decode(" not in catalog_private and "DeepSessionAndroidStorage.open(" not in catalog_private
 restore_private=deep_batch.split("private void readPrivateSession(",1)[1].split("private void reviewPrivateDiscard(",1)[0]
 assert "DeepSessionAndroidStorage.open(owner,id,false)" in restore_private
 assert "DeepSessionPayload.decode(payload)" in restore_private
+assert "R.string.deep_session_read_failed" in restore_private
 assert "if(!model.equals(published.model))" in restore_private
 assert "confirm(R.string.deep_session_restore," in restore_private
 assert "if(!privateUiReady()||!emptyPrivateWorkspace())return;" in restore_private
@@ -192,7 +200,7 @@ assert "savedSessionId=" not in staging_private and "store.write(" not in stagin
 assert "cleanupStaging=button(panel,R.string.deep_session_cleanup,this::browseOrphanStaging)" in deep_batch
 
 session_keys=set(re.findall(r"R\.string\.(deep_session_[a-z_]+)",main+deep_batch))
-assert len(session_keys)==29
+assert len(session_keys)==35
 for locale in ("values","values-ko","values-ja","values-b+zh+Hans","values-b+zh+Hant"):
     strings=ET.parse(res/locale/"strings.xml").getroot().findall("string")
     names=[e.get("name") for e in strings if e.get("name","").startswith("deep_session_")]

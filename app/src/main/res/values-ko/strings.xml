@@ -1504,4 +1504,10 @@
     <string name="deep_session_recovery_conflict">저장본이 변경되었거나 없습니다</string>
     <string name="deep_session_conflict_notice">모든 저장본을 그대로 유지하고 현재 작업공간의 이전 저장 연결만 해제할까요? 이후 새 복사본을 직접 저장할 수 있습니다.</string>
     <string name="deep_session_recovery_detached">이전 저장 연결을 해제했습니다</string>
+    <string name="deep_session_modified">수정 %1$s</string>
+    <string name="deep_session_modified_unknown">수정 시간 확인 불가</string>
+    <string name="deep_session_size_unverified">크기 기준 충족 · 인증 전</string>
+    <string name="deep_session_size_short">파일이 너무 짧아 복원할 수 없습니다</string>
+    <string name="deep_session_size_large">검토 허용 크기를 초과한 파일 · 보존됨</string>
+    <string name="deep_session_read_failed">선택한 세션을 읽거나 인증할 수 없습니다. 저장본은 그대로 유지됩니다.</string>
 </resources>

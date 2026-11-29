@@ -1504,4 +1504,10 @@
     <string name="deep_session_recovery_conflict">Saved copy changed or is missing</string>
     <string name="deep_session_conflict_notice">Keep all stored copies and detach the current workspace from the previous save? You may then explicitly save a new copy.</string>
     <string name="deep_session_recovery_detached">Previous save association detached</string>
+    <string name="deep_session_modified">Modified %1$s</string>
+    <string name="deep_session_modified_unknown">Modification time unavailable</string>
+    <string name="deep_session_size_unverified">Size within limits; authentication pending</string>
+    <string name="deep_session_size_short">File too short to restore</string>
+    <string name="deep_session_size_large">File above the review limit; preserved</string>
+    <string name="deep_session_read_failed">Cannot read or authenticate the selected session. Its stored copy is preserved.</string>
 </resources>
