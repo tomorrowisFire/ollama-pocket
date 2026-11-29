@@ -56,6 +56,31 @@ public final class PdfExcerptTest {
         malformed.startPage(1);malformed.append("a"+(char)0xD800+"b");malformed.endPage();
         AttachmentText.Result repaired=malformed.result("malformed.pdf");
         ok(repaired.partial&&repaired.text.endsWith("a\uFFFDb"),"malformed input marked partial and normalized");
+        // Ownership tests use inert objects, not Android Binder or SharedMemory.
+        var accepted=new PdfExcerpt.ReplySlot<Object>();Object firstReply=new Object(),duplicate=new Object();
+        ok(accepted.open()&&accepted.offer(firstReply)&&!accepted.open(),"single accepted response");
+        ok(!accepted.offer(duplicate),"duplicate rejected");
+        accepted.stop();
+        ok(accepted.sealAndTake()==firstReply&&accepted.sealAndTake()==null,"transfer exactly once despite disconnect");
+        ok(!accepted.offer(duplicate),"late reply rejected");
+        var timedOut=new PdfExcerpt.ReplySlot<Object>();
+        ok(timedOut.sealAndTake()==null&&!timedOut.offer(firstReply),"timeout seals before late callback");
+        var failed=new PdfExcerpt.ReplySlot<Object>();failed.stop();
+        ok(!failed.offer(firstReply)&&failed.sealAndTake()==null,"failed binding seals admission");
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try{
+            for(int i=0;i<128;i++){
+                var slot=new PdfExcerpt.ReplySlot<Object>();
+                var start=new java.util.concurrent.CountDownLatch(1);
+                var offered=pool.submit(()->{start.await();return slot.offer(firstReply);});
+                var detached=pool.submit(()->{start.await();return slot.sealAndTake();});
+                start.countDown();
+                boolean admitted=offered.get(5,java.util.concurrent.TimeUnit.SECONDS);
+                Object value=detached.get(5,java.util.concurrent.TimeUnit.SECONDS);
+                ok(admitted?value==firstReply:value==null,"racing close/offer has exact cleanup owner");
+                ok(slot.sealAndTake()==null&&!slot.offer(duplicate),"no unowned late result");
+            }
+        }finally{pool.shutdownNow();}
         System.out.println("PdfExcerptTest PASS: "+n+" assertions");
     }
 }

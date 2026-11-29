@@ -92,31 +92,32 @@ final class PdfTextClient {
     private static Bundle parse(Context app,ParcelFileDescriptor input,int page,boolean raster)throws IOException{
         if(Looper.myLooper()==Looper.getMainLooper())throw new IOException("PDF read must be off the UI thread");
         CountDownLatch done=new CountDownLatch(1);
-        AtomicReference<Bundle> result=new AtomicReference<>();
-        AtomicBoolean active=new AtomicBoolean(true);
+        PdfExcerpt.ReplySlot<Bundle> result=new PdfExcerpt.ReplySlot<>();
         AtomicBoolean sent=new AtomicBoolean();
         Messenger reply=new Messenger(new Handler(Looper.getMainLooper(),msg->{
             if(msg.what==PdfExtractService.RESULT){
                 Bundle data=msg.getData();
-                if(active.get()&&result.compareAndSet(null,data))done.countDown();
+                if(result.offer(data))done.countDown();
                 else if(raster)closePixels(data);
             }
             return true;
         }));
         ServiceConnection conn=new ServiceConnection(){
             @Override public void onServiceConnected(ComponentName component,IBinder service){
-                if(!active.get()||!sent.compareAndSet(false,true))return;
+                if(!result.open()||!sent.compareAndSet(false,true))return;
                 try{
                     Message request=Message.obtain(null,raster?PdfExtractService.RASTER:PdfExtractService.READ);request.replyTo=reply;
                     Bundle data=new Bundle();data.putParcelable("fd",input);data.putInt("page",page);request.setData(data);
                     new Messenger(service).send(request);
-                }catch(Exception e){done.countDown();}
+                }catch(Exception e){failed();}
             }
-            @Override public void onServiceDisconnected(ComponentName component){done.countDown();}
-            @Override public void onBindingDied(ComponentName component){done.countDown();}
-            @Override public void onNullBinding(ComponentName component){done.countDown();}
+            private void failed(){result.stop();done.countDown();}
+            @Override public void onServiceDisconnected(ComponentName component){failed();}
+            @Override public void onBindingDied(ComponentName component){failed();}
+            @Override public void onNullBinding(ComponentName component){failed();}
         };
         boolean bound=false;
+        Bundle owned=null;
         try{
             bound=app.bindIsolatedService(new Intent(app,PdfExtractService.class),Context.BIND_AUTO_CREATE,
                 "pdf"+UUID.randomUUID().toString().replace("-",""),app.getMainExecutor(),conn);
@@ -125,18 +126,29 @@ final class PdfTextClient {
             boolean received;
             try{received=done.await(45,TimeUnit.SECONDS);}
             catch(InterruptedException e){Thread.currentThread().interrupt();throw new InterruptedIOException();}
-            Bundle b=result.get();
-            if(!received||(b==null&&SystemClock.elapsedRealtime()-begin>=PdfExtractService.WATCHDOG_SECONDS*1000))
+            // Even if the callback offered a payload while await was timing out,
+            // the finally block will detach and close it rather than leaking it.
+            if(!received)throw failure(AttachmentText.Problem.PDF_TIMEOUT);
+            owned=result.sealAndTake();
+            if(owned==null&&SystemClock.elapsedRealtime()-begin>=PdfExtractService.WATCHDOG_SECONDS*1000)
                 throw failure(AttachmentText.Problem.PDF_TIMEOUT);
-            if(b==null)throw failure(AttachmentText.Problem.INVALID);
-            String error=b.getString("error");
+            if(owned==null)throw failure(AttachmentText.Problem.INVALID);
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+            String error=owned.getString("error");
             if(error!=null){
                 AttachmentText.Problem p;
                 try{p=AttachmentText.Problem.valueOf(error);}catch(IllegalArgumentException e){p=AttachmentText.Problem.INVALID;}
                 throw failure(p);
             }
-            return b;
+            Bundle transferred=owned;owned=null;return transferred;
         }catch(SecurityException e){throw failure(AttachmentText.Problem.INVALID);}
-        finally{active.set(false);if(bound)try{app.unbindService(conn);}catch(Exception ignored){}}
+        finally{
+            Bundle abandoned=result.sealAndTake();
+            if(raster){
+                if(owned!=null)closePixels(owned);
+                if(abandoned!=null)closePixels(abandoned);
+            }
+            if(bound)try{app.unbindService(conn);}catch(Exception ignored){}
+        }
     }
 }
