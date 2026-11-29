@@ -21,17 +21,25 @@ final class OcrPolicy {
     static boolean validBitmap(int w,int h){return w>0&&h>0&&w<=MAX_SIDE&&h<=MAX_SIDE&&(long)w*h<=MAX_PIXELS;}
     static boolean validPage(int p){return p>=1&&p<=MAX_PAGE;}
     static AttachmentText.Result result(String name,String raw,int page,int total)throws AttachmentText.Failure{
+        // Image and physical-page OCR have distinct, consistent source coordinates.
+        if(!(page==0&&total==0)&&!(validPage(page)&&total>=page))
+            throw new AttachmentText.Failure(AttachmentText.Problem.INVALID);
         if(raw==null)raw="";
-        StringBuilder clean=new StringBuilder();boolean partial=false;
+        StringBuilder clean=new StringBuilder();boolean partial=false,useful=false;
         String prefix=page>0?"[Page "+page+" — OCR]\n":"[Image — OCR]\n";
-        clean.append(prefix);int before=clean.length();
+        clean.append(prefix);
         for(int i=0;i<raw.length();){
             int c=raw.codePointAt(i);i+=Character.charCount(c);
+            if(c>=0xD800&&c<=0xDFFF){c=0xFFFD;partial=true;}
             if(Character.isISOControl(c)&&c!='\n'&&c!='\r'&&c!='\t')c=' ';
             if(clean.length()+Character.charCount(c)>AttachmentText.MAX_EXCERPT){partial=true;break;}
             clean.appendCodePoint(c);
+            // The generated page label, formatting-only characters, replacement
+            // glyphs and Unicode spacing are not recognized source evidence.
+            if(c!=0xFFFD&&!Character.isWhitespace(c)&&!Character.isSpaceChar(c)&&
+                    !Character.isISOControl(c)&&Character.getType(c)!=Character.FORMAT)useful=true;
         }
-        if(clean.substring(before).trim().isEmpty())throw new AttachmentText.Failure(AttachmentText.Problem.OCR_NO_TEXT);
+        if(!useful)throw new AttachmentText.Failure(AttachmentText.Problem.OCR_NO_TEXT);
         return new AttachmentText.Result(AttachmentText.safeName(name),clean.toString(),partial||page>0&&total>1,
             false,false,0,0,0,true,page,total);
     }

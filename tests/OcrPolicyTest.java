@@ -19,6 +19,21 @@ public final class OcrPolicyTest {
         try{OcrPolicy.result("a.png"," \n\u0001",0,0);throw new AssertionError("empty accepted");}
         catch(AttachmentText.Failure e){ok(e.problem==AttachmentText.Problem.OCR_NO_TEXT,"empty");}
         ok(AttachmentText.maxBytes("a.png")==16*1024*1024&&OcrPolicy.MAX_BYTES==16*1024*1024,"16 MiB OCR input");
+        for(String blank:new String[]{"\u00a0\u3000\u202f","\u0085","\uFFFD\uFFFD","\u200B\u200D\uFEFF",
+                String.valueOf((char)0xD800)," ".repeat(6000)+"visible only outside retained prefix"}){
+            try{OcrPolicy.result("blank.png",blank,0,0);throw new AssertionError("Non-evidence OCR accepted");}
+            catch(AttachmentText.Failure e){ok(e.problem==AttachmentText.Problem.OCR_NO_TEXT,"no retained source text");}
+        }
+        for(int[] range:new int[][]{{0,1},{1,0},{-1,0},{1,-1},{5,4},{10001,10001}}){
+            try{OcrPolicy.result("invalid.pdf","text",range[0],range[1]);throw new AssertionError("Invalid coordinates accepted");}
+            catch(AttachmentText.Failure e){ok(e.problem==AttachmentText.Problem.INVALID,"invalid OCR coordinates");}
+        }
+        r=OcrPolicy.result("surrogate.png","A"+(char)0xD800+"😀"+(char)0xDC00+"B",0,0);
+        ok(r.partial&&r.text.endsWith("A\uFFFD😀\uFFFDB"),"malformed Unicode normalized and partial");
+        r=OcrPolicy.result("mixed.png","\u00a0\u200D한국어😀",0,0);
+        ok(!r.partial&&r.text.endsWith("\u00a0\u200D한국어😀"),"preserve legitimate multilingual source");
+        r=OcrPolicy.result("large.pdf","evidence",10000,20000);
+        ok(r.ocrPage==10000&&r.ocrPages==20000&&r.partial,"large PDF retains valid physical coordinates");
         System.out.println("OcrPolicyTest PASS: "+n+" assertions");
     }
 }
