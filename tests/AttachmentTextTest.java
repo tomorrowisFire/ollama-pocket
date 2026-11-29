@@ -114,6 +114,50 @@ public final class AttachmentTextTest {
                 StandardCharsets.UTF_8.newEncoder().canEncode(shortened),"Surrogate-safe shortened filename");
             ok(shortened.equals(AttachmentText.safeName(shortened)),"Stable sanitized filename");
         }
+        // Once a provider fails or lies about consumption, no subsequent read
+        // may turn that same stream into a successfully validated attachment.
+        for(int badRead:new int[]{-2,0,9}){
+            int[] calls={0};
+            var stream=new AttachmentText.BoundedSource(new InputStream(){
+                public int read(){calls[0]++;return 'x';}
+                public int read(byte[] b,int off,int len){calls[0]++;return badRead;}
+            },8);
+            IOException original;
+            try{stream.read(new byte[8]);throw new AssertionError("Bad provider read accepted");}
+            catch(IOException e){original=e;}
+            try{stream.read();throw new AssertionError("Failed stream reopened");}
+            catch(IOException e){ok(e==original&&calls[0]==1,"Provider failure sealed across read modes");}
+            try{stream.drain();throw new AssertionError("Failed stream drained");}
+            catch(IOException e){ok(e==original&&calls[0]==1,"No reads after failure");}
+        }
+        int[] failedCalls={0};
+        var failure=new AttachmentText.BoundedSource(new InputStream(){
+            public int read()throws IOException{failedCalls[0]++;throw new IOException("Provider lost");}
+        },8);
+        IOException original;
+        try{failure.read();throw new AssertionError("Expected provider exception");}
+        catch(IOException e){original=e;}
+        try{failure.skip(2);throw new AssertionError("Failed provider skipped");}
+        catch(IOException e){ok(e==original&&failedCalls[0]==1,"Provider exception seals skip");}
+        int[] eofCalls={0};
+        var ended=new AttachmentText.BoundedSource(new InputStream(){
+            public int read(){return eofCalls[0]++==0?-1:'x';}
+        },8);
+        ok(ended.read()==-1&&ended.read()==-1&&ended.read(new byte[2])==-1&&eofCalls[0]==1,"EOF is final");
+        ok(ended.read(new byte[0])==0,"Zero-length read at EOF");
+        var cancelled=new AttachmentText.BoundedSource(repeated(3),3);
+        Thread.currentThread().interrupt();
+        try{cancelled.read();throw new AssertionError("Cancelled stream accepted");}
+        catch(InterruptedIOException expected){n++;}
+        finally{Thread.interrupted();}
+        try{cancelled.read();throw new AssertionError("Cancelled stream resumed");}
+        catch(InterruptedIOException expected){n++;}
+        var exact=new AttachmentText.BoundedSource(repeated(8),8);
+        ok(exact.read(new byte[8])==8&&exact.read()==-1,"Exact limit remains readable");
+        for(int limit:new int[]{0,-1,AttachmentText.MAX_BYTES+1}){
+            try{new AttachmentText.BoundedSource(repeated(1),limit);throw new AssertionError("Invalid limit accepted");}
+            catch(IllegalArgumentException expected){n++;}
+        }
         System.out.println("AttachmentTextTest PASS: "+n+" assertions");
     }
 }

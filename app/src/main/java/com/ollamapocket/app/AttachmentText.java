@@ -145,28 +145,47 @@ final class AttachmentText {
         private final int limit;
         private final long started=System.nanoTime();
         private int count;
-        BoundedSource(InputStream source,int limit){super(source);this.limit=limit;}
-        void check()throws InterruptedIOException{
-            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException("Attachment cancelled");
-            if(System.nanoTime()-started>=300_000_000_000L)throw new java.net.SocketTimeoutException("Attachment read deadline");
+        private IOException terminal;
+        private boolean eof;
+        BoundedSource(InputStream source,int limit){
+            super(java.util.Objects.requireNonNull(source));
+            if(limit<1||limit>MAX_BYTES)throw new IllegalArgumentException("Attachment byte limit");
+            this.limit=limit;
+        }
+        private IOException fail(IOException failure){
+            if(terminal==null)terminal=failure;
+            return terminal;
+        }
+        // A failed provider may have advanced its stream without reporting the
+        // consumed bytes. Never resume that stream with a stale byte count.
+        void check()throws IOException{
+            if(terminal!=null)throw terminal;
+            if(Thread.currentThread().isInterrupted())throw fail(new InterruptedIOException("Attachment cancelled"));
+            if(System.nanoTime()-started>=300_000_000_000L)throw fail(new java.net.SocketTimeoutException("Attachment read deadline"));
         }
         @Override public int read()throws IOException{
-            check();if(count>limit)throw new Failure(Problem.TOO_LARGE);
-            int value=in.read();check();
-            if(value < -1||value>255)throw new Failure(Problem.INVALID);
-            if(value>=0&&++count>limit)throw new Failure(Problem.TOO_LARGE);
-            return value;
+            check();if(eof)return -1;
+            try{
+                int value=in.read();check();
+                if(value < -1||value>255)throw new Failure(Problem.INVALID);
+                if(value==-1){eof=true;return -1;}
+                if(count==limit)throw new Failure(Problem.TOO_LARGE);
+                count++;return value;
+            }catch(IOException e){throw fail(e);}
         }
         @Override public int read(byte[] bytes,int offset,int length)throws IOException{
             if(bytes==null)throw new NullPointerException();
             if(offset<0||length<0||offset>bytes.length-length)throw new IndexOutOfBoundsException();
             check();if(length==0)return 0;
-            if(count>limit)throw new Failure(Problem.TOO_LARGE);
+            if(eof)return -1;
             int requested=Math.min(length,limit-count+1);
-            int n=in.read(bytes,offset,requested);check();
-            if(n==0||n < -1||n>requested)throw new Failure(Problem.INVALID);
-            if(n>0&&(count+=n)>limit)throw new Failure(Problem.TOO_LARGE);
-            return n;
+            try{
+                int n=in.read(bytes,offset,requested);check();
+                if(n==0||n < -1||n>requested)throw new Failure(Problem.INVALID);
+                if(n==-1){eof=true;return -1;}
+                if(n>limit-count)throw new Failure(Problem.TOO_LARGE);
+                count+=n;return n;
+            }catch(IOException e){throw fail(e);}
         }
         @Override public long skip(long amount)throws IOException{
             if(amount<=0)return 0;
