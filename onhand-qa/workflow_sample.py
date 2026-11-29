@@ -1,5 +1,5 @@
 """Limited local workflow draft/sample check. Does not run a model, network, or workflow steps."""
-import subprocess, xml.etree.ElementTree as ET
+import subprocess, time, xml.etree.ElementTree as ET
 import onhand_qa_session as qa
 import onhand_virtual_eval as q
 
@@ -21,25 +21,52 @@ def probe(serial):
     def tap(name):
         n=seen(lambda nodes:qa.only_control(nodes,name) is not None)
         qa.tap(serial,qa.only_control(n,name))
-    def tap_inside(title,name):
-        def point(ns):
-            return qa.only_control(ns,name) if qa.own_text(ns,title) else None
-        _,p=qa.scroll_to_own(serial,name,max_swipes=6,matcher=point)
-        need(p is not None,"known_own_scroll_action_not_visible")
-        qa.tap(serial,p)
+    def locate(title, finder, *, upward_first=False):
+        # Confirmation leaves the underlying ScrollView at the example button,
+        # below the visual editor. Searching toward the bottom only misses it.
+        for direction in (("up","down") if upward_first else ("down","up")):
+            prior=None
+            for _ in range(9):
+                ns=qa.ui_nodes(serial)
+                if not qa.own_text(ns,title):break
+                value=finder(ns)
+                if value is not None:return value
+                views=[qa.rect_of(n) for n in ns if n.get("package")==q.PACKAGE
+                       and n.get("scrollable")=="true" and n.get("class")=="android.widget.ScrollView"]
+                views=[r for r in views if r and r[3]-r[1]>=130]
+                if len(views)!=1:break
+                signature=tuple((n.get("text"),n.get("content-desc"),n.get("bounds")) for n in ns
+                                if n.get("package")==q.PACKAGE)
+                if signature==prior:break
+                prior=signature
+                x1,y1,x2,y2=views[0]; x=x1+(x2-x1)*9//10; h=y2-y1
+                high,low=y1+h*2//10,y1+h*8//10
+                y0,yend=(high,low) if direction=="up" else (low,high)
+                shell("input","swipe",str(x),str(y0),str(x),str(yend),"375")
+                time.sleep(.35)
+        return None
+    def tap_inside(title,name,*,upward_first=False):
+        pt=locate(title,lambda ns:qa.only_control(ns,name),upward_first=upward_first)
+        need(pt is not None,"known_own_scroll_action_not_visible")
+        qa.tap(serial,pt)
+    def result_visible(name):
+        return locate(EDITOR,lambda ns:True if qa.own_text(ns,name) else None)
     def point_of_field(nodes,want):
         fields=[qa.rect_of(n) for n in nodes if n.get("package")==q.PACKAGE and
                  n.get("class")=="android.widget.EditText" and n.get("enabled")=="true" and n.get("text")==want]
         if len(fields)!=1 or fields[0] is None:return None
         a,b,c,d=fields[0];return ((a+c)//2,(b+d)//2)
     def enter(old,new):
-        _,pt=qa.scroll_to_own(serial,FIELD,max_swipes=6,matcher=lambda ns:point_of_field(ns,old) if qa.own_text(ns,EDITOR) else None)
+        pt=locate(EDITOR,lambda ns:point_of_field(ns,old),upward_first=(old!=FIELD))
         need(pt is not None,"known_sample_editor_missing")
         qa.tap(serial,pt)
         if old!=FIELD:shell("input","keyevent","KEYCODE_MOVE_END",*(["KEYCODE_DEL"]*len(old)))
         shell("input","text",new)
         seen(lambda ns:point_of_field(ns,new) is not None)
-        shell("input","keyevent","KEYCODE_BACK")
+        # Back would dismiss the dialog on guests where a soft keyboard did not open.
+        ime=shell("dumpsys","input_method")
+        if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+            shell("input","keyevent","KEYCODE_BACK")
         tap_inside(EDITOR,"Check sample")
     try:
         need(serial=="emulator-5554" and shell("getprop","ro.kernel.qemu")=="1","not_exact_guest")
@@ -66,16 +93,16 @@ def probe(serial):
         qa.tap(serial,qa.only_control(n,"OK") or qa.only_control(n,"Ok"))
         stage="return_to_workflow_and_reviewed_example"
         seen(lambda ns:qa.own_text(ns,"Local workflow"))
-        tap_inside("Local workflow",EDITOR)
+        tap_inside("Local workflow",EDITOR,upward_first=True)
         stage="editor_first_fixture_prompt"
         seen(lambda ns:qa.own_text(ns,EDITOR) and point_of_field(ns,PROMPT))
         receipt["steps"].append("Built-in example copied only after explicit confirmation; first prompt correct")
         stage="exact_match_and_mismatch_sample"
         enter(FIELD,"WRONG")
-        seen(lambda ns:qa.own_text(ns,"Condition did not match."))
+        need(result_visible("Condition did not match.") is True,"expected_mismatch_result_not_observed")
         receipt["steps"].append("Wrong exact-match sample rejected in actual editor")
         enter("WRONG","READY")
-        seen(lambda ns:qa.own_text(ns,"Condition matched. No step was executed."))
+        need(result_visible("Condition matched. No step was executed.") is True,"expected_match_result_not_observed")
         receipt["steps"].append("Exact matching synthetic sample accepted without running a workflow step")
         receipt["status"]="PASS"
     except (ValueError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
