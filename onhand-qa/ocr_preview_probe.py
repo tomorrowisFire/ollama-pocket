@@ -63,10 +63,12 @@ def verify_ocr(serial,home,fixtures,qa,verify):
             stage="attach_control"
             control(home,"Attach file")
             stage="ocr_menu_row"
-            menu=seen(lambda nodes:exact_point(nodes,OCR_MENU) is not None)
+            def menu_choice(nodes):return qa.android_picker_choice(nodes,"Attach file",OCR_MENU)
+            menu=seen(lambda nodes:menu_choice(nodes)[0] is not None)
             require(menu is not None,"ocr_menu_not_selectable")
-            result["cases"][kind]["ocr_menu_row"]=True
-            control(menu,OCR_MENU)
+            point,kind_choice=menu_choice(menu)
+            result["cases"][kind]["ocr_menu_row"]=kind_choice
+            qa.tap(serial,point)
             stage="ocr_config_pick_control"
             dialog=seen(lambda nodes:exact_point(nodes,OCR_PICK) is not None)
             require(dialog is not None,"ocr_config_pick_not_selectable")
@@ -106,6 +108,8 @@ def verify_ocr(serial,home,fixtures,qa,verify):
                        "ocr_pick":OCR_PICK,"ocr_preview":"Preview extracted text","ocr_denied":"OCR could not complete.",
                        "model_needed":"Install a model from the Models page first."}
                 result["cases"][kind]["bounds_only"]={k:any(v.casefold() in t for t in labels) for k,v in check.items()}
+                if stage=="ocr_menu_row":
+                    result["cases"][kind]["native_choice_status"]=qa.android_picker_choice(ns,"Attach file",OCR_MENU)[1]
             except (ValueError,OSError,subprocess.SubprocessError,ET.ParseError):
                 pass
             home=None

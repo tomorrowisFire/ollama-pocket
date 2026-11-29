@@ -2,7 +2,7 @@ name: OnHand same-source native x86 lab
 on:
   push:
     branches: [qa/onhand-virtual-evaluation-v1]
-    paths: ['.github/workflows/onhand-native-x86-lab.yml', 'onhand-qa/x86-ui.py']
+    paths: ['.github/workflows/onhand-native-x86-lab.yml', 'onhand-qa/x86-ui.py', 'onhand-qa/ocr_preview_probe.py', 'onhand-qa/stale_preview_probe.py']
 permissions:
   contents: read
   actions: read

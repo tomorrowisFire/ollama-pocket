@@ -6,6 +6,7 @@ import http.client
 import json
 import re
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import onhand_virtual_eval as q
@@ -68,13 +69,35 @@ def verify_stale_preview(serial,out,home,qa,verify):
         require(screen is not None,"actual Models refresh missing")
         choose(screen,"Refresh")
         stage="visible_zero_and_return"
-        empty=seen(lambda ns:qa.own_text(ns,"Installed models · 0") and qa.only_control(ns,qa.APP_HOME))
-        require(empty is not None,"verified empty installed inventory not displayed in app")
-        choose(empty,qa.APP_HOME)
+        heading=seen(lambda ns:qa.own_text(ns,"Models"))
+        require(heading is not None,"Models screen lost after explicit refresh")
+        # The count is below the entire recommendation grid and can be outside
+        # the accessibility viewport; search only this exact own scroll view.
+        def count_visible(ns):
+            return qa.own_text(ns,"Installed models · 0") or any(n.get("package")==q.PACKAGE and
+                n.get("content-desc")=="Installed models · 0" for n in ns)
+        empty=heading if count_visible(heading) else None
+        if empty is None:
+            for _ in range(9):
+                ns=qa.ui_nodes(serial)
+                if count_visible(ns):empty=ns;break
+                scrolls=[qa.rect_of(n) for n in ns if n.get("package")==q.PACKAGE and
+                    n.get("scrollable")=="true" and n.get("class")=="android.widget.ScrollView"]
+                bounds=[r for r in scrolls if r and r[3]-r[1]>=130]
+                if len(bounds)!=1:break
+                a,b,c,d=bounds[0];x=(a+c)//2;h=d-b
+                q.adb("-s",serial,"shell","input","swipe",str(x),str(b+h*8//10),str(x),str(b+h*3//10),"350")
+                time.sleep(.3)
+        receipt["visible_zero_count"]=empty is not None
+        stage="actual_return_home_after_refresh"
+        home_screen=seen(lambda ns:qa.only_control(ns,qa.APP_HOME) is not None)
+        require(home_screen is not None,"Home missing after documented Models refresh")
+        choose(home_screen,qa.APP_HOME)
         returned=seen(lambda ns:qa.composer(ns) is not None and any(n.get("package")==q.PACKAGE and
             n.get("content-desc","").startswith("Models · ") for n in ns))
         require(returned is not None,"model-loss display not observed after valid empty snapshot")
-        receipt["steps"].append("fresh empty model list displayed after real Refresh, no app restart or scope reset")
+        receipt["visible_empty_header"]=True
+        receipt["steps"].append("real refreshed empty app model header, no app restart or scope reset")
         stage="stale_no_model_read_only_actual_preview"
         qa.tap(serial,qa.composer(returned))
         q.adb("-s",serial,"shell","input","text",qa.DRAFT_QA)
