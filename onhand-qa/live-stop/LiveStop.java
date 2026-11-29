@@ -3,6 +3,8 @@ package dot.qa.onhandstop;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -19,11 +21,23 @@ public final class LiveStop extends Instrumentation {
     static boolean label(AccessibilityNodeInfo n,String s){return has(n.getText(),s)||has(n.getContentDescription(),s);}
     static final class View {
         boolean ownRoot, normal, cloud, prompt, reply;
-        AccessibilityNodeInfo send, stop; int sendCount,stopCount,editCount;
+        AccessibilityNodeInfo send, stop; int sendCount,stopCount,draftCount;
     }
     static View observe(UiAutomation ua) {
         View out=new View();
         AccessibilityNodeInfo root=ua.getRootInActiveWindow();
+        if(!own(root)){
+            // Only the active/focused application window for the bound app. No other
+            // application subtree is read or logged.
+            AccessibilityNodeInfo only=null;int count=0,seen=0;
+            for(AccessibilityWindowInfo window:ua.getWindows()){
+                if(++seen>12)break;
+                if(window.getType()!=AccessibilityWindowInfo.TYPE_APPLICATION||(!window.isActive()&&!window.isFocused()))continue;
+                AccessibilityNodeInfo r=window.getRoot();if(!own(r))continue;
+                only=r;count++;
+            }
+            if(count==1)root=only;
+        }
         out.ownRoot=own(root);
         if(!out.ownRoot)return out;
         ArrayDeque<AccessibilityNodeInfo> queue=new ArrayDeque<>(); queue.add(root);
@@ -35,8 +49,7 @@ public final class LiveStop extends Instrumentation {
             out.cloud|=label(node,"API manager");
             out.reply|=label(node,"Regenerate");
             if(has(node.getClassName(),"android.widget.EditText")&&node.isEnabled()){
-                out.editCount++;
-                out.prompt|=has(node.getText(),QUESTION);
+                if(has(node.getText(),QUESTION)){out.draftCount++;out.prompt=true;}
             }
             if(node.isEnabled()&&node.isClickable()){
                 if(label(node,"Send")){out.send=node;out.sendCount++;}
@@ -61,10 +74,17 @@ public final class LiveStop extends Instrumentation {
         }
         try {
             final UiAutomation ua=getUiAutomation();
-            View start=observe(ua);
-            if(!(start.ownRoot&&start.normal&&!start.cloud&&!start.reply&&start.editCount==1&&start.prompt&&start.sendCount==1)){
-                finishWith("exact_ready_scene_not_visible",false);return;
+            AccessibilityServiceInfo info=ua.getServiceInfo();
+            if(info!=null){info.flags|=AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;ua.setServiceInfo(info);}
+            View start=null;final long pre=SystemClock.uptimeMillis()+2400;
+            while(SystemClock.uptimeMillis()<pre){
+                View v=observe(ua);
+                if(v.ownRoot&&v.normal&&!v.cloud&&!v.reply&&v.draftCount==1&&v.prompt&&v.sendCount==1){start=v;break;}
+                evidence.putBoolean("pre_app_window",v.ownRoot);evidence.putBoolean("pre_local_mode",v.normal&&!v.cloud);
+                evidence.putBoolean("pre_unique_fixture",v.draftCount==1);evidence.putBoolean("pre_unique_send",v.sendCount==1);
+                SystemClock.sleep(30);
             }
+            if(start==null){finishWith("exact_ready_scene_not_visible",false);return;}
             evidence.putBoolean("exact_draft_before",true);
             if(!start.send.performAction(AccessibilityNodeInfo.ACTION_CLICK)){
                 finishWith("send_action_not_accepted",false);return;
@@ -88,7 +108,7 @@ public final class LiveStop extends Instrumentation {
                 View v=observe(ua);
                 if(!v.ownRoot||v.cloud){finishWith("left_local_screen",false);return;}
                 if(v.reply){finishWith("unexpected_completed_turn",false);return;}
-                if(v.normal&&v.prompt&&v.stopCount==0&&v.editCount==1){
+                if(v.normal&&v.prompt&&v.stopCount==0&&v.draftCount==1){
                     evidence.putBoolean("exact_draft_returned",true);
                     finishWith("returned_draft_same_process",true);return;
                 }

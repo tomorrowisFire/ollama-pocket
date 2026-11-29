@@ -210,7 +210,7 @@ def actual_generating_stop(nodes):
 def stop_receipt(stdout):
     if not isinstance(stdout,str) or len(stdout)>5000:
         return {"instrument_outcome":"unbounded_output"}
-    allow={"qa_outcome","exact_draft_before","stop_observed","stop_action_accepted","exact_draft_returned"}
+    allow={"qa_outcome","exact_draft_before","stop_observed","stop_action_accepted","exact_draft_returned","pre_app_window","pre_local_mode","pre_unique_fixture","pre_unique_send"}
     rows={}
     for line in stdout.splitlines():
         m=re.fullmatch(r"INSTRUMENTATION_RESULT: ([a-z_]+)=([A-Za-z_]{1,66})",line)
@@ -260,6 +260,12 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     qa.tap(serial,qa.composer(ns))
     q.adb("-s",serial,"shell","input","text",prompt.replace(" ","%s"),timeout=12)
     ns=seen(lambda z:correct_chat(z) and qa.composer(z,prompt) and qa.only_control(z,"Send"),"stop_first_exact_draft_and_send")
+    ime=q.adb("-s",serial,"shell","dumpsys","input_method",timeout=10)
+    shown="mInputShown=true" in ime or "mIsInputViewShown=true" in ime
+    if shown:
+        q.adb("-s",serial,"shell","input","keyevent","KEYCODE_BACK",timeout=8)
+        ns=seen(lambda z:correct_chat(z) and qa.composer(z,prompt) and qa.only_control(z,"Send"),"stop_first_exact_after_hide_ime")
+    receipt["followup"]["observed_ime_hidden_first"]=shown
     receipt["followup"]["exact_idle_composer_and_send_observed"]=True
     verify_offline()
     result=stop_receipt(q.adb("-s",serial,"shell","am","instrument","-w","dot.qa.onhandstop/.LiveStop",timeout=32))
