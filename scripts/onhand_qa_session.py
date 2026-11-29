@@ -328,6 +328,94 @@ def locale_seed(serial):
         return {"status":"PARTIAL","failure_stage":stage,"reason":type(e).__name__,"steps":steps}
 
 
+DRAFT_QA = "OnHandQaDraftA55"
+APP_HOME = "OnHand AI · Home"
+DOC_UI = {"com.android.documentsui","com.google.android.documentsui"}
+
+def own_text(nodes, text):
+    return any(n.get("package")==q.PACKAGE and n.get("text")==text for n in nodes)
+
+def composer(nodes, expected=None):
+    candidates=[]
+    for n in nodes:
+        if n.get("package")!=q.PACKAGE or n.get("class")!="android.widget.EditText" or n.get("enabled")!="true":
+            continue
+        seen=n.get("text","")
+        is_empty=seen in ("","Message…","Message...")
+        if (expected is None and not is_empty) or (expected is not None and seen!=expected):
+            continue
+        rect=re.fullmatch(r"\[(\d{1,5}),(\d{1,5})\]\[(\d{1,5}),(\d{1,5})\]",n.get("bounds",""))
+        if rect:
+            x1,y1,x2,y2=map(int,rect.groups())
+            if x1<x2 and y1<y2:
+                candidates.append(((x1+x2)//2,(y1+y2)//2))
+    return candidates[0] if len(candidates)==1 else None
+
+def chat_attachment_gate(serial):
+    result={"chat":{"status":"PARTIAL","steps":[]},"attachment":{"status":"NOT_RUN","steps":[]}}
+    chat=result["chat"]; attachment=result["attachment"]
+    stage="open_existing_local_home"
+    try:
+        initial,reason=wait_ui(serial,lambda ns:only_control(ns,APP_HOME) is not None)
+        if initial is None:
+            chat.update(failure_stage=stage,reason=reason);return result
+        tap(serial,only_control(initial,APP_HOME))
+        stage="normal_composer"
+        home,reason=wait_ui(serial,lambda ns:own_text(ns,"Normal chat") and composer(ns) is not None)
+        if home is None:
+            chat.update(failure_stage=stage,reason=reason);return result
+        tap(serial,composer(home))
+        q.adb("-s",serial,"shell","input","text",DRAFT_QA)
+        typed,reason=wait_ui(serial,lambda ns:composer(ns,DRAFT_QA) is not None and only_control(ns,"Send") is not None)
+        if typed is None:
+            chat.update(failure_stage=stage,reason=reason);return result
+        chat["steps"].append({"case":"typed into ordinary local composer","status":"PASS"})
+        stage="without_model_attachment_gate"
+        send_screen=typed
+        point=only_control(typed,"Attach file")
+        if point is None:
+            attachment.update(failure_stage=stage,reason="exact_attach_control_not_visible")
+        else:
+            tap(serial,point)
+            # A no-model phone may show a transient platform toast that is not exposed
+            # by UiAutomator; keep that separate from the observed draft/picker fence.
+            after,reason=wait_ui(serial,lambda ns:composer(ns,DRAFT_QA) is not None or
+                                  any(node.get("package") in DOC_UI for node in ns),tries=3)
+            if after is None:
+                attachment.update(failure_stage=stage,reason=reason)
+            elif any(node.get("package") in DOC_UI for node in after) or own_text(after,"Attach file"):
+                attachment.update(failure_stage=stage,reason="unexpected_picker_or_dialog")
+            elif composer(after,DRAFT_QA) is not None:
+                send_screen=after
+                attachment.update(status="PARTIAL",steps=[{
+                    "case":"without model, attachment action left draft intact and no local picker appeared",
+                    "status":"PASS","toast_verified":own_text(after,"Install a model from the Models page first.")
+                }], positive_local_file_flow="NOT_RUN")
+        stage="send_without_model"
+        point=only_control(send_screen,"Send")
+        if point is None:
+            chat.update(failure_stage=stage,reason="exact_send_control_not_visible");return result
+        tap(serial,point)
+        models,reason=wait_ui(serial,lambda ns:own_text(ns,"Models") and
+            (own_text(ns,"Find a model") or own_text(ns,"Recommended quantization based on RAM, storage, CPU and model size.")))
+        if models is None:
+            chat.update(failure_stage=stage,reason=reason);return result
+        chat["steps"].append({"case":"without model, send shows actual Models setup page","status":"PASS"})
+        stage="return_same_chat_draft"
+        point=only_control(models,APP_HOME)
+        if point is None:
+            chat.update(failure_stage=stage,reason="same_home_control_not_visible");return result
+        tap(serial,point)
+        retained,reason=wait_ui(serial,lambda ns:composer(ns,DRAFT_QA) is not None)
+        if retained is None:
+            chat.update(failure_stage=stage,reason=reason);return result
+        chat["steps"].append({"case":"returned via Home to the same unsent draft","status":"PASS"})
+        return result
+    except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError) as e:
+        chat.update(failure_stage=stage,reason=type(e).__name__)
+        return result
+
+
 def execute(t, apk_dir, out):
     out.mkdir(parents=True,exist_ok=False)
     smoke_dir=out/"smoke"
@@ -345,12 +433,14 @@ def execute(t, apk_dir, out):
     observations=[]
     functional={"status":"NOT_RUN","steps":[]}
     locale={"status":"NOT_RUN","steps":[]}
+    chat_doc={"chat":{"status":"NOT_RUN","steps":[]},"attachment":{"status":"NOT_RUN","steps":[]}}
     if code==0 and smoke.get("status")=="PASS":
         devices=[line.split()[0] for line in q.adb("devices").splitlines()[1:]
                  if len(line.split())>=2 and line.split()[1]=="device"]
         if len(devices)==1 and re.fullmatch(r"emulator-[0-9]+",devices[0]):
             functional=functional_seed(devices[0])
             if len(functional["steps"]) >= 3 and functional["steps"][-1]["case"] == "actual tap opens settings and exposes a settings heading":
+                chat_doc=chat_attachment_gate(devices[0])
                 locale=locale_seed(devices[0])
             if locale.get("failure_stage"):
                 try:
@@ -360,6 +450,7 @@ def execute(t, apk_dir, out):
             observations=capture_ui(devices[0],out)
     q.write_json(out/"functional-seed.json",{**bind(t),**functional})
     q.write_json(out/"locale-seed.json",{**bind(t),**locale})
+    q.write_json(out/"chat-attachment-seed.json",{**bind(t),**chat_doc})
     q.write_json(out/"ui-observations.json",{"scope":"Automated screen capture only; not independent visual evaluation","observations":observations})
     identity=bind(t)
     reviews={}
