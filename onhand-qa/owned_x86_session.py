@@ -1,5 +1,5 @@
 """Actual in-app engine lifetime witness for exact emulator-only CPU ABI derivative."""
-import argparse,json,re,time,subprocess,hashlib,xml.etree.ElementTree as ET
+import argparse,http.client,json,re,time,subprocess,hashlib,xml.etree.ElementTree as ET
 from pathlib import Path
 import onhand_virtual_eval as q
 import onhand_qa_session as qa
@@ -36,6 +36,39 @@ def completed_visible_answer(nodes):
             return {"sha256":hashlib.sha256(combined.encode()).hexdigest(),"visible_chars":len(combined)}
     return None
 
+
+def failure_only_actual_owned_control(serial, tag, verify_offline):
+    """Separate, actual loopback health check after the UI attempt did not complete."""
+    verify_offline()
+    need(re.fullmatch(r"imported-\d{10,15}(?::latest)?",tag) is not None,"not sole fixture format")
+    tags,_=qa.local_inventory(serial)
+    need(tags=={tag} and qa.model_diag(serial).get("app_ollama_service_present") is True,"not the exact isolated app-owned fixture")
+    host_port=q.adb("-s",serial,"forward","tcp:0","tcp:11434")
+    need(re.fullmatch(r"[0-9]{4,5}",host_port) and 1024<=int(host_port)<=65535,"unexpected local forward")
+    conn=http.client.HTTPConnection("127.0.0.1",int(host_port),timeout=24)
+    try:
+        payload=json.dumps({"model":tag,"messages":[{"role":"user","content":"Once upon a time."}],
+                            "stream":False,"options":{"num_predict":12,"temperature":0}})
+        conn.request("POST","/api/chat",payload,headers={"Content-Type":"application/json","Connection":"close"})
+        resp=conn.getresponse()
+        limit=resp.read(8193)
+        if len(limit)>8192:return {"http":resp.status,"category":"bounded_body_exceeded"}
+        o=json.loads(limit)
+        msg=o.get("error","")
+        category=next((key for key,pattern in (
+             ("missing_runner",r"no such file|runner not found|executable file not found"),
+             ("failed_runner",r"runner.*(?:terminated|exited|error|crashed|failed)"),
+             ("blocked_permissions",r"permission denied|operation not permitted"),
+             ("loader_dependency",r"cannot link executable|library.*not found"),
+             ("insufficient_memory",r"allocate|requires more system memory|out of memory"),
+             ("missing_model",r"model.*not found"),
+        ) if isinstance(msg,str) and re.search(pattern,msg,re.I)),None)
+        ok=resp.status==200 and o.get("done") is True and 0<(o.get("eval_count") or 0)<=12 and bool(o.get("message",{}).get("content","").strip())
+        return {"http":resp.status,"category":"bounded_reply" if ok else (category or "unclassified_reply"),"control_only":True}
+    except (OSError,ValueError,http.client.HTTPException,AttributeError,TypeError) as e:
+        return {"category":type(e).__name__,"control_only":True}
+    finally:
+        conn.close();q.adb("-s",serial,"forward","--remove","tcp:"+host_port)
 
 def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     def seen(f, reason, tries=9):
@@ -118,6 +151,20 @@ def main():
                    "actual cold view did not reproduce answer digest":"cold_answer",
                    "offline no longer verified":"offline_lock"}
             rec["actual_response"]["failure_at"]=steps.get(str(e),"other_bounded_precondition")
+            if rec["actual_response"]["failure_at"]=="assistant_completion":
+                try:
+                    ns=qa.ui_nodes(serial)
+                    own=[n.get("text","") for n in ns if n.get("package")==q.PACKAGE]
+                    labels={"restored_prompt":"The question is restored to the input box.",
+                        "incomplete_stream":"The response stream ended without a completion signal.",
+                        "save_failed":"The completed turn could not be saved.",
+                        "waiting":"Generating…","loader_problem":"error while loading","permission":"permission denied"}
+                    rec["actual_response"]["ui_categories"]=[k for k,v in labels.items() if any(v.casefold() in text.casefold() for text in own)]
+                    rec["actual_response"]["native_before_control"]=qa.native_engine_receipt(serial)
+                    rec["actual_response"]["backend_control"]=failure_only_actual_owned_control(serial,imported,verify_offline)
+                    rec["actual_response"]["native_after_control"]=qa.native_engine_receipt(serial)
+                except (ValueError,OSError,subprocess.SubprocessError,ET.ParseError) as diagnose:
+                    rec["actual_response"]["diagnostic_failure"]=type(diagnose).__name__
             raise
         rec["status"]="PASS"
     except (ValueError,OSError,AssertionError,subprocess.SubprocessError,KeyError,ET.ParseError) as e:
