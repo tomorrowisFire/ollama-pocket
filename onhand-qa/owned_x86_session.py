@@ -8,6 +8,7 @@ def need(c,msg):
     if not c:raise ValueError(msg)
 
 SYNTHETIC_FRAGMENT = qa.SYNTHETIC_TEXT
+PLAIN = "Once upon a time."
 ORIGINAL_SIGNED = "46dbd0203e1609237d43a212f19d3de608102449ae52e2c2f1015e3c033a17d6"
 def completed_visible_answer(nodes):
     """Read only the actual own-package completed assistant bubble, never raw prefs."""
@@ -77,13 +78,27 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
         return nodes
     def selected(ns):
         return any(n.get("package")==q.PACKAGE and (n.get("text")==only_tag or n.get("content-desc","").startswith(only_tag+" · ")) for n in ns)
-    def staged(ns):
+    def reviewed(ns):
         records=[n for n in ns if n.get("package")==q.PACKAGE and n.get("class")=="android.widget.EditText" and SYNTHETIC_FRAGMENT in n.get("text","")]
         return len(records)==1
+    def staged(ns):return qa.composer(ns,PLAIN) is not None
     verify_offline()
-    home=seen(lambda ns:selected(ns) and staged(ns) and qa.only_control(ns,"Send") is not None,"exact reviewed file, active imported model or Send absent")
+    home=seen(lambda ns:selected(ns) and reviewed(ns) and qa.only_control(ns,"Attach file") is not None,"exact reviewed file, active imported model or Attach absent")
     receipt["reviewed_file_in_actual_input"]=True
-    qa.tap(serial,qa.only_control(home,"Send"))
+    qa.tap(serial,qa.only_control(home,"Attach file"))
+    choice="Remove last inserted excerpt"
+    menu=seen(lambda ns:qa.android_picker_choice(ns,"Attach file",choice)[0] is not None,"explicit Remove attachment menu absent")
+    qa.tap(serial,qa.android_picker_choice(menu,"Attach file",choice)[0])
+    message="Remove the last unchanged excerpt from this draft? Other draft text and saved conversations will remain."
+    approved=seen(lambda ns:qa.own_text(ns,choice) and qa.own_text(ns,message) and
+        (qa.only_control(ns,"OK") or qa.only_control(ns,"Ok")) is not None,"exact synthetic excerpt removal confirmation absent")
+    qa.tap(serial,qa.only_control(approved,"OK") or qa.only_control(approved,"Ok"))
+    home=seen(lambda ns:selected(ns) and not reviewed(ns) and qa.composer(ns) is not None,"explicit removal did not show empty own composer")
+    receipt["explicit_file_excerpt_removed"]=True
+    qa.tap(serial,qa.composer(home))
+    q.adb("-s",serial,"shell","input","text","Once%supon%sa%stime.")
+    prompt=seen(lambda ns:selected(ns) and staged(ns) and qa.only_control(ns,"Send") is not None,"exact plain synthetic question or Send absent")
+    qa.tap(serial,qa.only_control(prompt,"Send"))
     reply=seen(lambda ns:selected(ns) and completed_visible_answer(ns) is not None and not staged(ns),"actual completed assistant answer not observed",tries=19)
     witness=completed_visible_answer(reply)
     receipt["visible_reply"]=witness
@@ -146,6 +161,10 @@ def main():
         try:actual_owned_answer(serial, imported, verify_offline, rec["actual_response"])
         except ValueError as e:
             steps={"exact reviewed file, active imported model or Send absent":"pre_send_model_or_draft",
+                   "exact reviewed file, active imported model or Attach absent":"pre_send_reviewed_attach",
+                   "explicit Remove attachment menu absent":"explicit_remove_menu",
+                   "explicit removal did not show empty own composer":"explicit_remove_effect",
+                   "exact plain synthetic question or Send absent":"plain_prompt_control",
                    "actual completed assistant answer not observed":"assistant_completion",
                    "cold launch failed":"cold_launch",
                    "actual cold view did not reproduce answer digest":"cold_answer",
