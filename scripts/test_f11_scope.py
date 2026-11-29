@@ -167,6 +167,7 @@ F12_ADDITIONS = frozenset([
   "docs/on-hands-f12-r021-atomic-session-capacity.md",
   "tests/DeepSessionStorageIntegrationTest.java",
   "docs/on-hands-f12-r022-storage-integration-regression.md",
+  "docs/on-hands-f12-r023-capacity-recovery-batch.md",
   "docs/on-hands-f12-r015-core-integration.md",
   "docs/on-hands-f12-r014-integration.md",
   "docs/on-hands-f12-r014b-test-repair.md",

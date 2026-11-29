@@ -77,6 +77,14 @@ final class DeepSessionCheckpointStore {
             }
         }
     }
+    /** A replacement may use one recoverable transient slot, never accumulate another after a crash. */
+    private void requireStagingCapacity()throws IOException{
+        int seen=0;
+        try(DirectoryStream<Path> entries=Files.newDirectoryStream(root)){
+            for(Path ignored:entries)if(++seen>MAX_DIRECTORY_ITEMS)
+                throw new IOException("Checkpoint directory limit");
+        }
+    }
     /** A null revision means create only; replacements and deletions require the exact reviewed ciphertext revision. */
     private void requireRevision(byte[] expected)throws Exception{
         byte[] old=readSealed();
@@ -107,6 +115,7 @@ final class DeepSessionCheckpointStore {
         return locked(()->{
             requireRevision(revision);
             if(revision==null)requireCreateCapacity();
+            else requireStagingCapacity();
             byte[] sealed=DeepSessionCheckpointCipher.seal(key,workspace,payload);
             byte[] wanted=digest(sealed);
             Path temp=Files.createTempFile(root,"checkpoint-",".tmp");

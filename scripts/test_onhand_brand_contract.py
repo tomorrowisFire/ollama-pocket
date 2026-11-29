@@ -198,6 +198,14 @@ assert re.search(r"MAX_ENTRIES=100,MAX_DIRECTORY_ITEMS=1024",private_store)
 assert re.search(r"MAX_ENTRIES=100,MAX_DIRECTORY_ITEMS=1024",private_catalog)
 private_write=private_store.split("byte[] write(",1)[1].split("void delete(",1)[0]
 assert private_write.index("return locked(")<private_write.index("requireRevision(revision)")<private_write.index("if(revision==null)requireCreateCapacity()")<private_write.index("DeepSessionCheckpointCipher.seal(")
+# F12 r023: only reviewed cleanup may consume the single crash-recovery overflow slot.
+assert private_write.index("if(revision==null)requireCreateCapacity()")<private_write.index("else requireStagingCapacity()")<private_write.index("DeepSessionCheckpointCipher.seal(")
+staging_capacity=private_store.split("private void requireStagingCapacity()",1)[1].split("private void requireRevision(",1)[0]
+assert "++seen>MAX_DIRECTORY_ITEMS" in staging_capacity
+private_cleanup=(src/"DeepSessionOrphanCleanup.java").read_text()
+assert "MAX_SCAN=1024,MAX_RECOVERY_SCAN=MAX_SCAN+1,MAX_RESULTS=100" in private_cleanup
+assert "++scanned>MAX_RECOVERY_SCAN" in private_cleanup
+assert "scanned>MAX_SCAN&&names.isEmpty()" in private_cleanup
 
 assert "if(!privateUiReady()||!emptyPrivateWorkspace())return;" in restore_private
 assert "resumeCheckpoint=extra==null?null:extra.result" in restore_private

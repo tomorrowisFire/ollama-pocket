@@ -13,7 +13,7 @@ import java.util.*;
 
 /** Explicit recovery of abandoned encrypted staging files. Never touches committed .ohds files. */
 final class DeepSessionOrphanCleanup {
-    private static final int MAX_SCAN=1024,MAX_RESULTS=100;
+    private static final int MAX_SCAN=1024,MAX_RECOVERY_SCAN=MAX_SCAN+1,MAX_RESULTS=100;
     private final Path root;
     static final class Review {
         final String name;
@@ -49,13 +49,14 @@ final class DeepSessionOrphanCleanup {
             try(FileLock held=lock){checkRoot();return task.run();}
         }
     }
-    /** Return only bounded regular staging files; never enumerate committed or unknown names. */
+    /** Return only bounded regular staging files; never enumerate committed or unknown names.
+     * One extra directory entry is allowed only when an eligible stage can be explicitly removed. */
     List<String> list()throws Exception{
         return locked(()->{
             List<String> names=new ArrayList<>();int scanned=0;
             try(DirectoryStream<Path> entries=Files.newDirectoryStream(root)){
                 for(Path file:entries){
-                    if(++scanned>MAX_SCAN)throw new IOException("Checkpoint directory limit");
+                    if(++scanned>MAX_RECOVERY_SCAN)throw new IOException("Checkpoint directory limit");
                     String name=file.getFileName().toString();
                     if(!stagingName(name))continue;
                     BasicFileAttributes attr=Files.readAttributes(file,BasicFileAttributes.class,LinkOption.NOFOLLOW_LINKS);
@@ -64,6 +65,7 @@ final class DeepSessionOrphanCleanup {
                     names.add(name);
                 }
             }
+            if(scanned>MAX_SCAN&&names.isEmpty())throw new IOException("Checkpoint directory limit");
             Collections.sort(names);return Collections.unmodifiableList(names);
         });
     }

@@ -50,7 +50,7 @@ public final class DeepSessionStorageIntegrationTest {
         }
     }
     private static void exerciseInterruptedWriter(Path root,DeepSessionCheckpointStore store,
-            DeepSessionCheckpointCatalog catalog,DeepSessionOrphanCleanup cleanup,byte[] revision)throws Exception{
+            DeepSessionCheckpointCatalog catalog,DeepSessionOrphanCleanup cleanup,byte[] revision,boolean atCapacity)throws Exception{
         Path java=Path.of(System.getProperty("java.home"),"bin","java");
         Process child=new ProcessBuilder(java.toString(),"-cp",System.getProperty("java.class.path"),
             DeepSessionStorageIntegrationTest.class.getName(),"--staging-fixture",root.toString())
@@ -77,13 +77,73 @@ public final class DeepSessionStorageIntegrationTest {
         }
         // Abrupt process exit released the lock; committed data survived, staging remains.
         check(Arrays.equals(OLD,store.read().payload()));store.verifyReviewed(revision);checks++;
-        check(cleanup.list().equals(List.of(staging)));check(catalog.list().equals(List.of(A,B)));
+        check(cleanup.list().equals(List.of(staging)));
+        if(atCapacity){
+            check(directoryItems(root)==DeepSessionCheckpointStore.MAX_DIRECTORY_ITEMS+1);
+            reject(catalog::entries);
+            // Refuse another temporary allocation until the prior stage is explicitly removed.
+            reject(()->store.write(revision,NEW));
+            check(directoryItems(root)==DeepSessionCheckpointStore.MAX_DIRECTORY_ITEMS+1);
+            check(cleanup.list().equals(List.of(staging)));
+            check(Arrays.equals(committed,Files.readAllBytes(root.resolve(A+".ohds"))));
+        }else check(catalog.list().equals(List.of(A,B)));
         byte[] staged=Files.readAllBytes(root.resolve(staging));
         check(Arrays.equals(NEW,DeepSessionCheckpointCipher.open(key(),A,staged)));
         var reviewed=cleanup.inspect(staging);check(reviewed.bytes==staged.length);
         cleanup.discardReviewed(reviewed);check(cleanup.list().isEmpty());
         check(Arrays.equals(committed,Files.readAllBytes(root.resolve(A+".ohds"))));
         check(catalog.list().equals(List.of(A,B)));
+    }
+    private static long directoryItems(Path root)throws IOException{
+        try(java.util.stream.Stream<Path> entries=Files.list(root)){return entries.count();}
+    }
+    /** A full directory may use one transient staging slot; recovery must remain bounded. */
+    private static void directoryBoundary()throws Exception{
+        Path root=Files.createTempDirectory("deep-storage-boundary").toRealPath();
+        try{
+            for(int i=0;i<DeepSessionCheckpointStore.MAX_DIRECTORY_ITEMS-3;i++)
+                Files.write(root.resolve("unrelated-"+i),new byte[]{7});
+            var store=new DeepSessionCheckpointStore(root.toFile(),A,key());
+            var separate=new DeepSessionCheckpointStore(root.toFile(),B,key());
+            var catalog=new DeepSessionCheckpointCatalog(root.toFile());
+            var cleanup=new DeepSessionOrphanCleanup(root.toFile());
+            byte[] revision=store.write(null,OLD),other=separate.write(null,OTHER);
+            check(directoryItems(root)==DeepSessionCheckpointStore.MAX_DIRECTORY_ITEMS);
+            revision=store.write(revision,OLD); // Exact replacement at full capacity remains usable.
+            check(Arrays.equals(OLD,store.read().payload()));
+            exerciseInterruptedWriter(root,store,catalog,cleanup,revision,true);
+            check(directoryItems(root)==DeepSessionCheckpointStore.MAX_DIRECTORY_ITEMS);
+            byte[] next=store.write(revision,NEW);
+            store.verifyReviewed(next);check(Arrays.equals(NEW,store.read().payload()));
+            var extra=new DeepSessionCheckpointStore(root.toFile(),"2123456789abcdef0123456789abcdef",key());
+            reject(()->extra.write(null,OTHER));check(extra.read()==null);
+            byte[] committed=Files.readAllBytes(root.resolve(A+".ohds"));
+            Path stage=root.resolve("checkpoint-1.tmp"),unknown=root.resolve("unrelated-overflow");
+            Files.write(stage,new byte[]{9});
+            check(cleanup.list().equals(List.of("checkpoint-1.tmp")));
+            Files.createFile(unknown); // 1026 is outside the one-slot recovery allowance.
+            reject(cleanup::list);check(Files.readAllBytes(stage)[0]==9&&Files.exists(unknown));
+            Files.delete(unknown);
+            cleanup.discardReviewed(cleanup.inspect("checkpoint-1.tmp"));
+            check(directoryItems(root)==DeepSessionCheckpointStore.MAX_DIRECTORY_ITEMS);
+            Files.createFile(unknown); // 1025 without an eligible staging file remains refused.
+            reject(cleanup::list);check(Files.exists(unknown));Files.delete(unknown);
+            Files.write(stage,new byte[DeepSessionCheckpointCipher.MAX_SEALED_BYTES+1]);
+            reject(cleanup::list);check(Files.exists(stage));Files.delete(stage);
+            Files.createSymbolicLink(stage,root.resolve(A+".ohds"));
+            reject(cleanup::list);check(Files.isSymbolicLink(stage));Files.delete(stage);
+            check(cleanup.list().isEmpty()&&catalog.list().equals(List.of(A,B)));
+            check(Arrays.equals(committed,Files.readAllBytes(root.resolve(A+".ohds"))));
+            separate.verifyReviewed(other);check(Arrays.equals(OTHER,separate.read().payload()));
+            boolean unrelatedIntact=true;
+            for(int i=0;i<DeepSessionCheckpointStore.MAX_DIRECTORY_ITEMS-3;i++)
+                unrelatedIntact&=Arrays.equals(new byte[]{7},Files.readAllBytes(root.resolve("unrelated-"+i)));
+            check(unrelatedIntact&&directoryItems(root)==DeepSessionCheckpointStore.MAX_DIRECTORY_ITEMS);
+        }finally{
+            try(java.util.stream.Stream<Path> paths=Files.walk(root)){
+                for(Path p:paths.sorted(Comparator.reverseOrder()).toArray(Path[]::new))Files.deleteIfExists(p);
+            }
+        }
     }
     public static void main(String[] args)throws Exception{
         if(args.length==2&&"--staging-fixture".equals(args[0])){interruptedWriter(Path.of(args[1]));return;}
@@ -100,7 +160,7 @@ public final class DeepSessionStorageIntegrationTest {
             check(Arrays.equals(first,assess(create,store,A).revision()));
             var update=DeepSessionSaveRecovery.capture(A,first,NEW);
             check(assess(update,store,A).outcome==DeepSessionSaveRecovery.Outcome.NOT_COMMITTED);
-            exerciseInterruptedWriter(root,store,catalog,cleanup,first);
+            exerciseInterruptedWriter(root,store,catalog,cleanup,first,false);
             check(assess(update,store,A).outcome==DeepSessionSaveRecovery.Outcome.NOT_COMMITTED);
             var stale=catalog.inspect(A);byte[] next=store.write(first,NEW);
             var recovered=assess(update,store,A);
@@ -130,6 +190,7 @@ public final class DeepSessionStorageIntegrationTest {
                 for(Path p:paths.sorted(Comparator.reverseOrder()).toArray(Path[]::new))Files.deleteIfExists(p);
             }
         }
-        System.out.println("PASS: "+checks+" cross-module private storage assertions (including abrupt host subprocess termination)");
+        directoryBoundary();
+        System.out.println("PASS: "+checks+" cross-module private storage assertions (including abrupt host subprocess termination and bounded full-directory recovery)");
     }
 }

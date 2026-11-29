@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r022-storage-integration-regression-candidate",
+  "revision": "F12-file-intake-r023-capacity-recovery-batch-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "e420d126ef6c7ad0194d8a5cc36518a20ae180c2",
+  "priorCandidate": "1a467700747ca32e0da024ee913b16d02effec89",
   "modules": [
     {
       "stage": "A-text",
@@ -185,5 +185,5 @@
       "sha": "55c1ad0f17fd05befe18816286a3d206df5bd902"
     }
   ],
-  "reason": "Preserve r018-r021. Add AX cross-module host storage regression, actual 42/42 PASS including forced exit of a separate synthetic staging JVM and interprocess lock checks. Exact parent dependency blobs and locally tested fixture hash verified. No production source change. Register ninth host fixture and exact scope paths. r018 FAST completed success, FULL pending at preparation; no new live branch activation. Combined CI, actual Android process death, power-loss and independent review NOT_RUN."
+  "reason": "Cumulative r019-r022 batch over official r018, whose push FAST 46210773784 and FULL 46210773787 passed all six required jobs. Repair reproduced 1024-item interrupted replacement leaving 1025 and blocking reviewed cleanup: keep normal catalog/create limits, bound replacement staging under lock, allow one cleanup-only overflow slot when an eligible staging file exists. New regression RED on original sources and old-store mutation; exact checkout six host fixtures PASS 375 assertions including storage integration 86, using OpenJDK 21.0.13.1 -source 17 -target 17 (not --release 17). Exact cumulative FAST/FULL and official revalidation required; historical individual r019-r022 CI NOT_RUN. No automatic deletion or entitlement/native/production changes. Actual Android process death, device testing and final independent review NOT_RUN."
 }
