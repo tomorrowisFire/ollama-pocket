@@ -218,6 +218,14 @@ R039_BLOBS = {
     "tests/ModelVariantCatalogTest.java": "a9fe44f8cf56dea9250e2c0bea2614d632a35c3a",
 }
 R039_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
+# r040 is a narrowly reviewed successor, not a change to the r039 rules.
+R040_REVISION = "F12-r040-ollama-runtime-closure"
+R040_BASELINE = "44115becdd18317de005982b469fa742f24ab891"
+R040_BLOBS = {
+    ".github/workflows/build-coop-apk.yml": "f85f91bb19e4efd73dd5c29538135cb7e97a4dff",
+    "scripts/release_audit.py": "ccbd72602c6922c96a3ebf33bbe129d4eb4db7c0",
+}
+R040_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -266,6 +274,17 @@ def audit_r039(prior, after):
             failures.append("r039 product blob is missing, unexpected or wrong mode: " + path)
     return failures
 
+def audit_r040(prior, after):
+    allowed = frozenset(R040_BLOBS) | R040_CONTROL_FILES
+    failures = audit(prior, after, allowed, frozenset())
+    for path, digest in R040_BLOBS.items():
+        if prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", digest):
+            failures.append("r040 packaging blob is missing, unexpected or wrong mode: " + path)
+    for path in R040_CONTROL_FILES:
+        if prior.get(path) == after.get(path) or after.get(path, ())[:2] != ("100644", "blob"):
+            failures.append("r040 controlled checkpoint file missing, unchanged or wrong mode: " + path)
+    return failures
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -291,6 +310,18 @@ def main():
             prior=read_tree(R039_BASELINE)
             failures.extend(audit(before,prior,F12_MODIFIABLE,F12_ADDITIONS))
             failures.extend(audit_r039(prior,after))
+        elif checkpoint.get("revision") == R040_REVISION:
+            if checkpoint.get("priorCandidate") != R040_BASELINE:
+                print("Source scope: BLOCKED (r040 predecessor identity)")
+                return 1
+            git("merge-base", "--is-ancestor", F12_BASELINE, R039_BASELINE)
+            git("merge-base", "--is-ancestor", R039_BASELINE, R040_BASELINE)
+            git("merge-base", "--is-ancestor", R040_BASELINE, head)
+            prior39=read_tree(R039_BASELINE)
+            prior40=read_tree(R040_BASELINE)
+            failures.extend(audit(before,prior39,F12_MODIFIABLE,F12_ADDITIONS))
+            failures.extend(audit_r039(prior39,prior40))
+            failures.extend(audit_r040(prior40,after))
         else:
             failures.extend(audit(before,after,F12_MODIFIABLE,F12_ADDITIONS))
     else:
