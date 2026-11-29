@@ -39,9 +39,21 @@ jobs:
             uname -m
             test -c /dev/kvm
             sudo chmod a+rw /dev/kvm
-            sdkmanager --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'build-tools;35.0.0'
-            printf 'no\n' | avdmanager create avd --force --name OnHandQa35 --package 'system-images;android-35;google_apis;x86_64'
-            "$ANDROID_HOME/emulator/emulator" -accel-check
+            sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+            test -d "$sdk"
+            sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            avdmanager="$sdk/cmdline-tools/latest/bin/avdmanager"
+            test -x "$sdkmanager"
+            test -x "$avdmanager"
+            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+            export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+            "$sdkmanager" --version
+            # Use the same SDK root resolution as the existing successful Android builds.
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'build-tools;35.0.0'
+            printf 'no\n' | "$avdmanager" create avd --force --name OnHandQa35 --package 'system-images;android-35;google_apis;x86_64'
+            "$sdk/emulator/emulator" -accel-check
           } 2>&1 | tee "$RUNNER_TEMP/onhand-qa/provision.log"
       - name: Boot isolated emulator and run actual APK smoke
         run: |
