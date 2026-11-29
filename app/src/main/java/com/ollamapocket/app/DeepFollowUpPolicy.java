@@ -72,7 +72,14 @@ final class DeepFollowUpPolicy {
         private boolean claimed;
         boolean dispatchable(){return owner.canDispatch(this);}
         boolean claimDispatch(){return owner.claimDispatch(this);}
+        Completion completeDispatch(String answer){return owner.completeDispatch(this,answer);}
         void finishDispatch(){owner.finishDispatch(this);}
+    }
+    /** In-memory terminal result, bound to the exact claimed request; never persisted. */
+    static final class Completion {
+        private final Request request;
+        private final String answer;
+        private Completion(Request request,String answer){this.request=request;this.answer=answer;}
     }
     static final class Turn {
         final long number;
@@ -93,6 +100,7 @@ final class DeepFollowUpPolicy {
         private volatile long revision;
         private final List<Turn> turns=new ArrayList<>();
         private Request activeDispatch;
+        private Completion pendingCompletion;
         Session(DocumentBatchReport report){
             if(report==null)throw new IllegalArgumentException("Report required");
             this.report=report;
@@ -116,7 +124,17 @@ final class DeepFollowUpPolicy {
         }
         private synchronized boolean claimDispatch(Request request){
             if(!canDispatch(request))return false;
-            request.claimed=true;activeDispatch=request;return true;
+            // A new reviewed dispatch supersedes any undelivered older terminal result.
+            pendingCompletion=null;request.claimed=true;activeDispatch=request;return true;
+        }
+        private synchronized Completion completeDispatch(Request request,String answer){
+            if(activeDispatch!=request||!current(request))
+                throw new IllegalArgumentException("Unclaimed follow-up completion");
+            Completion result=new Completion(request,text(answer,MAX_ANSWER));
+            pendingCompletion=result;activeDispatch=null;return result;
+        }
+        synchronized void discardCompletion(Completion result){
+            if(pendingCompletion==result)pendingCompletion=null;
         }
         private synchronized void finishDispatch(Request request){
             if(activeDispatch==request)activeDispatch=null;
@@ -234,9 +252,22 @@ final class DeepFollowUpPolicy {
             if(DocumentBatchPolicy.fits(prompt+context,TOKENS))prompt+=context;
             return new Request(this,revision,question,source,prompt,selected,legacy);
         }
+        /** Production delivery accepts only the runner's exact, unconsumed result. */
+        synchronized Turn commitDispatched(Completion result){
+            if(result==null||pendingCompletion!=result||activeDispatch!=null||!current(result.request))
+                throw new IllegalArgumentException("Stale or foreign follow-up completion");
+            Turn turn=append(result.request,result.answer);
+            pendingCompletion=null;return turn;
+        }
+        /** Historical reconstruction and host fixtures; cannot commit a claimed request. */
         synchronized Turn commit(Request request,String answer){
-            if(!current(request)||revision==Long.MAX_VALUE||activeDispatch!=null)
+            if(!current(request)||request.claimed||activeDispatch!=null||pendingCompletion!=null)
                 throw new IllegalArgumentException("Stale or active follow-up");
+            return append(request,answer);
+        }
+        private Turn append(Request request,String answer){
+            if(!current(request)||revision==Long.MAX_VALUE)
+                throw new IllegalArgumentException("Stale follow-up");
             Turn turn=new Turn(revision+1,request,text(answer,MAX_ANSWER));
             if(turns.size()>=MAX_RETAINED_TURNS)turns.remove(0);
             turns.add(turn);revision=turn.number;return turn;

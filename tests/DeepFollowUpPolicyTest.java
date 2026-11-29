@@ -57,13 +57,52 @@ public final class DeepFollowUpPolicyTest {
             // Failed or cancelled transport leaves the revision available for a new review.
             var fresh=session.prepare("new review after failure",0);
             ok(fresh.claimDispatch());
+            var receipt=fresh.completeDispatch("new answer [D1-S1]");
             fresh.finishDispatch();
-            session.commit(fresh,"new answer [D1-S1]");
+            reject(()->session.commit(fresh,"forged answer"));
+            session.commitDispatched(receipt);
             ok(session.count()==1&&!fresh.claimDispatch()&&!same.claimDispatch()&&!different.claimDispatch());
         }finally{pool.shutdownNow();}
     }
+    private static void terminalDelivery(DocumentBatchReport report){
+        var session=new DeepFollowUpPolicy.Session(report);
+        var first=session.prepare("first review",0);
+        var second=session.prepare("second review",0);
+        var foreign=new DeepFollowUpPolicy.Session(report);
+        reject(()->first.completeDispatch("unclaimed"));
+        ok(first.claimDispatch());
+        reject(()->second.completeDispatch("wrong owner"));
+        reject(()->first.completeDispatch(" "));
+        var a=first.completeDispatch("first result [D1-S1]");
+        first.finishDispatch();
+        reject(()->first.completeDispatch("duplicate terminal"));
+        reject(()->foreign.commitDispatched(a));
+        reject(()->session.commit(second,"raw result must not replace pending receipt"));
+        ok(second.claimDispatch());
+        reject(()->session.commitDispatched(a));
+        var b=second.completeDispatch("second result [D1-S1]");
+        second.finishDispatch();
+        session.discardCompletion(a);
+        ok(session.commitDispatched(b).answer.equals("second result [D1-S1]")&&session.count()==1);
+        reject(()->session.commitDispatched(a));reject(()->session.commitDispatched(b));
+        var cancelled=session.prepare("cancelled delivery",0);
+        ok(cancelled.claimDispatch());
+        var c=cancelled.completeDispatch("cancelled result");
+        session.discardCompletion(c);
+        reject(()->session.commitDispatched(c));reject(()->session.commit(cancelled,"raw retry"));
+        var failed=session.prepare("failed request",0);
+        ok(failed.claimDispatch());failed.finishDispatch();
+        reject(()->failed.completeDispatch("late result"));
+        reject(()->session.commit(failed,"raw failed answer"));
+        var retry=session.prepare("new review",0);
+        ok(retry.claimDispatch());
+        var d=retry.completeDispatch("new result [D1-S1]");
+        retry.finishDispatch();
+        ok(session.commitDispatched(d).request==retry&&session.count()==2);
+        ok(session.turns().size()==2&&!session.transcript().contains("cancelled result"));
+    }
     public static void main(String[] args)throws Exception{
-        var report=report();dispatchRace(report);var session=new DeepFollowUpPolicy.Session(report);
+        var report=report();dispatchRace(report);terminalDelivery(report);var session=new DeepFollowUpPolicy.Session(report);
         var first=session.prepare("2026년 재활용 실적은?",-1);
         ok(first.evidence.get(0).id.equals("D20-S1"));
         ok(first.prompt.contains("42톤")&&!first.prompt.contains("UNVERIFIED_NOTE_PRIVATE_MARKER"));

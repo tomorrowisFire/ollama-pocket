@@ -976,15 +976,15 @@ final class DocumentBatchUi {
         if(!"off".equals(CoopSession.get(owner).role())){toast(R.string.guest_stop_first);return;}
         status.setText(R.string.thinking);progress.setMax(1);progress.setProgress(0);
         final DocumentBatchRunner active=new DocumentBatchRunner(owner,model);runner=active;
-        boolean started=work((lease,screen,main)->active.runFollowUp(request),answer->{
+        boolean started=work((lease,screen,main)->active.runFollowUp(request),receipt->{
             runner=null;
             // No expiry recheck: this already admitted foreground request may finish.
-            if(followSession!=session||!session.current(request))return;
-            if(cancelRequested){status.setText(R.string.batch_stopped);return;}
+            if(followSession!=session||!session.current(request)){session.discardCompletion(receipt);return;}
+            if(cancelRequested){session.discardCompletion(receipt);status.setText(R.string.batch_stopped);return;}
             try{
-                session.commit(request,answer);followTranscript.setText(session.transcript());
+                session.commitDispatched(receipt);followTranscript.setText(session.transcript());
                 status.setText(R.string.deep_follow_done);progress.setProgress(1);
-            }catch(IllegalArgumentException invalid){status.setText(R.string.deep_follow_failed);}
+            }catch(IllegalArgumentException invalid){session.discardCompletion(receipt);status.setText(R.string.deep_follow_failed);}
         },error->{
             runner=null;status.setText(cancelRequested?R.string.batch_stopped:R.string.deep_follow_failed);
         });

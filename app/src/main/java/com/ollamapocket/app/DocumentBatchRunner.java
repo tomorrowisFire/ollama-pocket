@@ -80,13 +80,16 @@ final class DocumentBatchRunner {
     }
     /** One reviewed deep follow-up. The access pass was checked at dispatch by the UI;
      * expiry never changes a running request's existing safety deadline. */
-    String runFollowUp(DeepFollowUpPolicy.Request request)throws Exception{
+    DeepFollowUpPolicy.Completion runFollowUp(DeepFollowUpPolicy.Request request)throws Exception{
         if(request==null||!request.dispatchable()||request.evidence.isEmpty()||request.evidence.size()>DeepFollowUpPolicy.MAX_EVIDENCE||
                 !DocumentBatchPolicy.fits(request.prompt,DeepFollowUpPolicy.TOKENS))
             throw new IllegalArgumentException("No fitting follow-up evidence");
         if(!request.claimDispatch())throw new IllegalArgumentException("Follow-up already claimed or session busy");
-        try{return runSingle(request.prompt,DeepFollowUpPolicy.MAX_ANSWER,DeepFollowUpPolicy.TOKENS,DeepFollowUpPolicy.MAX_MILLIS);}
-        finally{request.finishDispatch();}
+        try{
+            String answer=runSingle(request.prompt,DeepFollowUpPolicy.MAX_ANSWER,DeepFollowUpPolicy.TOKENS,DeepFollowUpPolicy.MAX_MILLIS);
+            if(stopped())throw new IOException("Follow-up stopped");
+            return request.completeDispatch(answer);
+        }finally{request.finishDispatch();}
     }
     private String runSingle(String prompt,int chars,int tokens,long timeLimit)throws Exception{
         if(!DocumentBatchPolicy.fits(prompt,tokens)||timeLimit<=0)throw new IllegalArgumentException("Single request budget");

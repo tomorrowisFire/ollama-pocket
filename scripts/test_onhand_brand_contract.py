@@ -240,7 +240,10 @@ assert "rewardHandler.postDelayed(rewardExpiry,DeepChatPolicy.REWARD_FLOW_MILLIS
 assert "workspaceRewardReady()" in (src/"AdSupport.java").read_text()
 
 assert "followSession!=session||!session.current(request)" in deep_batch
-assert "session.commit(request,answer)" in deep_batch
+assert "session.commitDispatched(receipt)" in deep_batch
+assert "session.discardCompletion(receipt)" in deep_batch
+assert "session.commit(request,answer)" not in deep_batch
+assert "request.completeDispatch(answer)" in (src/"DocumentBatchRunner.java").read_text()
 assert "R.string.deep_follow_review_notice" in deep_batch and "request.prompt" in deep_batch
 assert "DeepDialogueExport.prepare(reviewed)" in deep_batch
 assert "ProjectReportHandoff.compactOf(snapshot())" in deep_batch
