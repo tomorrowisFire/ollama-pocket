@@ -216,7 +216,7 @@ jobs:
           test -f "${ONHAND_QA_MODEL_FIXTURE:-}" || { echo 'exact public GGUF unavailable; inference NOT_RUN' >>"$out/x86-smoke.txt"; exit 0; }
           device push "$ONHAND_QA_MODEL_FIXTURE" "$guest/stories260K.gguf" >/dev/null
           test "$(device shell sha256sum "$guest/stories260K.gguf" | cut -d' ' -f1)" = '047bf46455a544931cff6fef14d7910154c56afbc23ab1c5e56a72e69912c04b'
-          printf 'FROM %s/stories260K.gguf\n' "$guest" > "$RUNNER_TEMP/x86-Modelfile"
+          printf 'FROM %s/stories260K.gguf\nPARAMETER num_predict 32\n' "$guest" > "$RUNNER_TEMP/x86-Modelfile"
           device push "$RUNNER_TEMP/x86-Modelfile" "$guest/Modelfile" >/dev/null
           timeout 35 adb -s "$serial" shell "$prefix $guest/libollama.so create onhand-synthetic-stories -f $guest/Modelfile" >"$RUNNER_TEMP/x86-create.log" 2>&1
           curl -fsS --noproxy '*' --max-time 55 "$url/api/generate" -H 'Content-Type: application/json'   -d '{"model":"onhand-synthetic-stories","prompt":"Once upon a time","stream":false,"options":{"num_predict":12,"temperature":0}}' -o "$RUNNER_TEMP/x86-generated.json"

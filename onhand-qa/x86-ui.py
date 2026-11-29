@@ -1,7 +1,7 @@
 """Actual signed APK, same Android guest as separately staged genuine x86 Rllama.
 No proof about the APK's built-in ARM process, no user data, no real device.
 """
-import argparse, hashlib, json, re, subprocess, sys, time
+import argparse, hashlib, http.client, json, re, subprocess, sys, time
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import onhand_qa_session as qa
@@ -20,56 +20,71 @@ def verify(serial):
     assert guest("getprop","ro.product.cpu.abi")=="x86_64"
     assert [guest("settings","get","global",k) for k in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"]
 
-def read_synthetic_preferences(serial,diagnostics):
-    # DEBUG APK on the exact disposable offline Android guest only. Never save raw results.
-    verify(serial)
-    name="shared_prefs/MainActivity.xml"
-    cap=200000
-    def bounded(*command):
-        proc=subprocess.run(["adb","-s",serial,"exec-out","run-as",q.PACKAGE,*command],
-                            capture_output=True,check=True,timeout=8)
-        if len(proc.stdout)>cap or proc.stderr:raise ValueError("unexpected preferences stream")
-        return proc.stdout
-    try: raw=bounded("head","-c",str(cap+1),name)
-    except (OSError,subprocess.SubprocessError):
-        diagnostics["preference_format"]="not_observable"
-        return None
-    if raw.startswith(b"ABX\x00"):
-        diagnostics["preference_format"]="android_binary_xml"
-        # Platform converter: output to stdout only, with no in-place flag or application write.
-        converted=subprocess.run(["adb","-s",serial,"shell","-T","/system/bin/abx2xml","-","-"],
-                                 input=raw,capture_output=True,check=True,timeout=8)
-        if len(converted.stdout)>cap or converted.stderr:raise ValueError("unexpected converted preferences stream")
-        raw=converted.stdout
-    elif raw.lstrip().startswith((b"<?xml",b"<map")):
-        diagnostics["preference_format"]="text_xml"
-    else:
-        diagnostics["preference_format"]="pending_or_non_xml"
-        return None
-    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
-        raise ValueError("unsupported DTD")
-    try:
-        doc=ET.fromstring(raw)
-    except ET.ParseError:
-        diagnostics["preference_parse"]="not_ready"
-        return None
-    if doc.tag!="map":raise ValueError("unexpected preferences root")
-    diagnostics["preference_parse"]="map_ok"
-    return doc
+def completed_visible_answer(nodes):
+    """Read only the actual own-package completed assistant bubble, never raw prefs."""
+    own=[n for n in nodes if n.get("package")==q.PACKAGE]
+    parent={child:node for node in own for child in node if child.tag=="node"}
+    markers=[n for n in own if n.get("content-desc")=="Regenerate" and n.get("enabled")=="true"]
+    if len(markers)!=1 or qa.composer(own) is None:return None
+    actions={"Regenerate","Read aloud","Copy answer"}
+    def label(n):
+        return n.get("content-desc") or n.get("text","")
+    cur=markers[0]
+    for _ in range(5):
+        cur=parent.get(cur)
+        if cur is None:break
+        items=list(cur.iter("node"))
+        if any(n.get("content-desc")=="Edit question" or n.get("text")==PROMPT for n in items):break
+        if not actions.issubset({label(n) for n in items}):continue
+        lines=[]
+        for item in items:
+            if item.get("package")!=q.PACKAGE or item.get("class")!="android.widget.TextView":continue
+            text=item.get("text","").strip()
+            if text.startswith("OnHand AI\n"):text=text.split("\n",1)[1].strip()
+            if text not in ("","OnHand AI","Generating…") and text not in actions:lines.append(text)
+        combined="\n".join(lines)
+        if combined and combined!=PROMPT and 0<len(combined)<=20000:
+            return {"sha256":hashlib.sha256(combined.encode()).hexdigest(),"visible_chars":len(combined)}
+    return None
 
-def saved_answer(serial,diagnostics):
-    root=read_synthetic_preferences(serial,diagnostics)
-    if root is None:return None
-    matched=[]
-    for node in root.iter("string"):
-        if not re.fullmatch(r"chat_v4_"+re.escape(MODEL)+r"_[0-9]{1,20}",node.get("name","")):continue
-        data=json.loads(node.text)
-        if not isinstance(data,list) or len(data)!=2 or not all(isinstance(m,dict) for m in data):continue
-        if (data[0].get("role"),data[0].get("content"))!=("user",PROMPT):continue
-        if data[1].get("role")!="assistant":continue
-        answer=data[1].get("content")
-        if isinstance(answer,str) and answer.strip() and len(answer)<=20000:matched.append(answer)
-    return matched[0] if len(matched)==1 else None
+def bounded_chat_control(serial):
+    """Independent /api/chat control on the exact same disposable x86 local daemon."""
+    verify(serial)
+    tags,_=qa.local_inventory(serial)
+    if tags!={MODEL}:return {"status":"NO_FIXTURE"}
+    p=q.adb("-s",serial,"forward","tcp:0","tcp:11434")
+    if not re.fullmatch(r"[0-9]{4,5}",p) or not 1024<=int(p)<65536:return {"status":"NO_FORWARD"}
+    conn=http.client.HTTPConnection("127.0.0.1",int(p),timeout=25)
+    try:
+        payload=json.dumps({"model":MODEL,"messages":[{"role":"user","content":PROMPT}],
+                            "stream":False,"options":{"num_predict":12,"temperature":0}})
+        conn.request("POST","/api/chat",payload,headers={"Content-Type":"application/json","Connection":"close"})
+        r=conn.getresponse()
+        data=r.read(8193)
+        if len(data)>8192:return {"status":"OVERSIZE","http":r.status}
+        if r.status!=200:return {"status":"HTTP_ERROR","http":r.status}
+        v=json.loads(data)
+        ok=v.get("done") is True and (v.get("eval_count") or 0)>0 and bool(v.get("message",{}).get("content","").strip())
+        return {"status":"PASS" if ok else "NO_COMPLETE_ANSWER","http":r.status}
+    except (OSError,ValueError,http.client.HTTPException) as e:
+        return {"status":type(e).__name__}
+    finally:
+        conn.close()
+        q.adb("-s",serial,"forward","--remove","tcp:"+p)
+
+def bounded_screen_classes(nodes):
+    strings=[n.get("text","") for n in nodes if n.get("package")==q.PACKAGE]
+    kinds={
+      "stream_incomplete":"The response stream ended without a completion signal.",
+      "draft_restored":"The question is restored to the input box.",
+      "app_save_failed":"The completed turn could not be saved.",
+      "generation_pending":"Generating…",
+      "low_memory":"Not enough available memory", "local_failure":"Local generation failed"
+    }
+    return {"recognized_status":[k for k,x in kinds.items() if any(x in s for s in strings)],
+            "model_visible":qa.own_text(nodes,MODEL),
+            "draft_restored_to_composer":qa.composer(nodes,PROMPT) is not None,
+            "has_completed_regenerate_control":qa.only_control(nodes,"Regenerate") is not None}
 
 def begin(serial, out, target, apk_dir):
     receipt={"status":"BLOCKED","steps":[],"scope":"Exact signed app UI with a synthetic same-source x86 QA daemon, not app-owned ARM native validation",**qa.bind(target)}
@@ -134,29 +149,30 @@ def begin(serial, out, target, apk_dir):
         if typed is None:raise ValueError("actual compose or send control missing")
         qa.tap(serial,qa.only_control(typed,"Send"))
         receipt["steps"].append("typed exact synthetic prompt and actuated actual Send control")
-        observations=receipt["storage_observations"]={}
-        stage="actual_saved_response"
-        deadline=time.monotonic()+95
-        answer=None
-        while time.monotonic()<deadline:
-            answer=saved_answer(serial,observations)
-            if answer:break
-            time.sleep(2)
-        if not answer:raise ValueError("app did not persist a genuine local reply")
-        receipt["response"]={"chars":len(answer),"sha256":hashlib.sha256(answer.encode()).hexdigest()}
-        token=answer.strip()[:28]
-        if not token or token in PROMPT:raise ValueError("reply witness not distinguishable from typed prompt")
-        def visible_reply(ns):
-            return any(n.get("package")==q.PACKAGE and token in n.get("text","") for n in ns)
-        shown,_=qa.wait_ui(serial,visible_reply)
-        if shown is None:raise ValueError("saved answer not observed in app display")
-        receipt["steps"].append("actual in-app Send produces nonblank model reply, visibly displayed and persisted")
+        stage="actual_completed_visible_reply"
+        end=time.monotonic()+92
+        observed=None
+        while time.monotonic()<end:
+            try:
+                last=qa.ui_nodes(serial)
+                receipt["bounded_screen_observation"]=bounded_screen_classes(last)
+                observed=completed_visible_answer(last)
+            except (OSError,ValueError,ET.ParseError,subprocess.SubprocessError):
+                pass
+            if observed:break
+            if receipt.get("bounded_screen_observation",{}).get("draft_restored_to_composer"):break
+            time.sleep(1)
+        if not observed:
+            receipt["same_guest_http_chat_control"]=bounded_chat_control(serial)
+            raise ValueError("actual own-package persisted-response control and new text not seen")
+        receipt["response"]=observed
+        receipt["steps"].append("actual Send resulted in new visible reply with completed-turn Regenerate, Copy and Read actions")
         stage="cold_app_restore"
         q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
         if q.launch_explicit(serial)["status"]!="PASS":raise ValueError("cold relaunch failed")
-        again,_=qa.wait_ui(serial,visible_reply,tries=8)
-        if again is None or saved_answer(serial,observations)!=answer:raise ValueError("local response not retained after cold start")
-        receipt["steps"].append("same reply retained in app UI and local storage after actual restart")
+        again,_=qa.wait_ui(serial,lambda ns:completed_visible_answer(ns)==observed and qa.own_text(ns,MODEL),tries=10)
+        if again is None:raise ValueError("same completed answer not retained after cold app start")
+        receipt["steps"].append("same completed reply fingerprint and controls visible after actual force-stop and cold launch")
         receipt["status"]="PASS"
     except (AssertionError,OSError,ValueError,ET.ParseError,KeyError,TypeError,subprocess.SubprocessError) as exc:
         receipt.update(status="PARTIAL" if receipt["steps"] else "BLOCKED",failure_stage=stage,reason=type(exc).__name__)
