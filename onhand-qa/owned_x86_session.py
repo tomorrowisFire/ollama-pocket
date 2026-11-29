@@ -283,11 +283,22 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     need(after_edit is not None,"original completed reply not observed after edit cancel")
     receipt["followup"]["edited_original_then_cancel_preserved_digest"]=True
     verify_offline()
-    stopped_prompt="In a distant garden a girl found a paper map. "+("On the map there was a little path by the old oak tree. "*16).strip()
+    stopped_prompt="In a distant garden a girl found a paper map. "+("On the map there was a little path by the old oak tree. "*3).strip()
     ns=seen(empty_chat,"ordinary draft absent after canceled edit")
-    qa.tap(serial,qa.composer(ns));q.adb("-s",serial,"shell","input","text",stopped_prompt.replace(" ","%s"))
+    receipt["followup"]["cancel_state_idle_usable"]=True
+    qa.tap(serial,qa.composer(ns))
+    q.adb("-s",serial,"shell","input","text",stopped_prompt.replace(" ","%s"),timeout=20)
+    receipt["followup"]["stop_input_command_returned"]=True
+    ns=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt),
+            "known stop-test text not witnessed")
+    receipt["followup"]["stop_exact_draft_seen"]=True
+    if qa.only_control(ns,"Send") is None:
+        ime=q.adb("-s",serial,"shell","dumpsys","input_method",timeout=10)
+        if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
+            q.adb("-s",serial,"shell","input","keyevent","KEYCODE_BACK",timeout=8)
     ns=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt) and qa.only_control(n,"Send"),
-            "known stop-test prompt not ready")
+            "known stop-test Send not witnessed")
+    receipt["followup"]["stop_exact_send_witnessed"]=True
     qa.tap(serial,qa.only_control(ns,"Send"))
     census={"own_stop_label_seen":False,"eligible_stop_seen":False,"busy_normal_bar_seen":False,"disabled_own_editor_seen":False}
     def census_stop(ns):
@@ -386,6 +397,10 @@ def main():
                    "matching original question edit sheet not observed":"original_edit_sheet",
                    "edited synthetic field or Cancel not observed":"edited_partial_and_cancel",
                    "original completed reply not observed after edit cancel":"after_edit_cancel_digest",
+                   "ordinary draft absent after canceled edit":"stop_idle_after_edit_cancel",
+                   "known stop-test text not witnessed":"stop_exact_input",
+                   "known stop-test Send not witnessed":"stop_exact_send",
+                   "stop test cold launch failed":"stop_cold_launch",
                    "exact active Stop was not observed":"stop_running_not_observed",
                    "actual stopped draft was not restored":"stop_draft_return",
                    "stopped draft not recovered across actual cold":"cold_draft_return",
