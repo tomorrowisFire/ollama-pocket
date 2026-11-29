@@ -1,0 +1,139 @@
+name: OnHand r047 immediate workflow validation QA
+on:
+  push:
+    branches: [qa/onhand-virtual-evaluation-v1]
+    paths: ['.github/workflows/onhand-r047-workflow-immediate-qa.yml', 'onhand-qa/r047-workflow-immediate/**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: onhand-r047-workflow-immediate-qa
+  cancel-in-progress: false
+jobs:
+  r047-workflow-immediate:
+    if: github.ref == 'refs/heads/qa/onhand-virtual-evaluation-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate QA gate and acquire the exact isolated candidate APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PYTHONPATH=scripts python tests/test_onhand_virtual_eval.py
+          python scripts/onhand_qa_session.py acquire --target onhand-qa/r047-workflow-target.json --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/onhand-apk"
+      - name: Provision disposable Android API 35 emulator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/onhand-qa"
+          {
+            uname -m
+            test -c /dev/kvm
+            sudo chmod a+rw /dev/kvm
+            sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+            test -d "$sdk"
+            sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            avdmanager="$sdk/cmdline-tools/latest/bin/avdmanager"
+            test -x "$sdkmanager"
+            test -x "$avdmanager"
+            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+            export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+            "$sdkmanager" --version
+            # Use the same SDK root resolution as the existing successful Android builds.
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'build-tools;35.0.0'
+            # SDK and emulator must share the same explicit, runner-private AVD directory.
+            user_home="$RUNNER_TEMP/onhand-android-user"
+            avd_home="$user_home/avd"
+            mkdir -p "$avd_home"
+            export ANDROID_USER_HOME="$user_home" ANDROID_EMULATOR_HOME="$user_home" ANDROID_AVD_HOME="$avd_home"
+            echo "ANDROID_USER_HOME=$user_home" >> "$GITHUB_ENV"
+            echo "ANDROID_EMULATOR_HOME=$user_home" >> "$GITHUB_ENV"
+            echo "ANDROID_AVD_HOME=$avd_home" >> "$GITHUB_ENV"
+            printf 'no\n' | "$avdmanager" create avd --force --name OnHandQa35 --path "$avd_home/OnHandQa35.avd" --package 'system-images;android-35;google_apis;x86_64'
+            test -s "$avd_home/OnHandQa35.ini"
+            test -s "$avd_home/OnHandQa35.avd/config.ini"
+            "$sdk/emulator/emulator" -list-avds | grep -Fx OnHandQa35
+            "$sdk/emulator/emulator" -accel-check
+          } 2>&1 | tee "$RUNNER_TEMP/onhand-qa/provision.log"
+      - name: Boot isolated emulator and run actual APK smoke
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          test "$ANDROID_AVD_HOME" = "$RUNNER_TEMP/onhand-android-user/avd"
+          test -s "$ANDROID_AVD_HOME/OnHandQa35.ini"
+          test -s "$ANDROID_AVD_HOME/OnHandQa35.avd/config.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx OnHandQa35
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd OnHandQa35 -port 5554 -wipe-data -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none -memory 4096 -cores 2 >"$RUNNER_TEMP/onhand-qa/emulator.log" 2>&1 &
+          emu=$!
+          trap 'kill "$emu" 2>/dev/null || true' EXIT
+          deadline=$((SECONDS+420))
+          booted=0
+          while (( SECONDS < deadline )); do
+            if ! kill -0 "$emu" 2>/dev/null; then
+              echo "Emulator exited before boot completed" | tee -a "$RUNNER_TEMP/onhand-qa/boot-status.log"
+              tail -n 80 "$RUNNER_TEMP/onhand-qa/emulator.log"
+              exit 1
+            fi
+            if boot=$(timeout 5 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') && [ "$boot" = 1 ]; then
+              booted=1
+              break
+            fi
+            sleep 5
+          done
+          if [ "$booted" != 1 ]; then
+            echo "Emulator remained alive but Android boot did not complete" | tee -a "$RUNNER_TEMP/onhand-qa/boot-status.log"
+            tail -n 80 "$RUNNER_TEMP/onhand-qa/emulator.log"
+            exit 124
+          fi
+          echo "Android boot completed" | tee -a "$RUNNER_TEMP/onhand-qa/boot-status.log"
+          adb -s emulator-5554 shell input keyevent KEYCODE_WAKEUP
+          adb -s emulator-5554 shell wm dismiss-keyguard
+          ready=0
+          for attempt in $(seq 1 36); do
+            if timeout 5 adb -s emulator-5554 shell service check phone | grep -Fq 'Service phone: found'; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          adb -s emulator-5554 shell cmd connectivity airplane-mode enable
+          adb -s emulator-5554 shell svc wifi disable
+          adb -s emulator-5554 shell svc data disable
+          # Wait for asynchronous Android service updates before allowing any app launch.
+          # Values are still rechecked in the exact smoke harness.
+          for attempt in $(seq 1 30); do
+            airplane=$(adb -s emulator-5554 shell settings get global airplane_mode_on | tr -d '\r')
+            wifi=$(adb -s emulator-5554 shell settings get global wifi_on | tr -d '\r')
+            mobile=$(adb -s emulator-5554 shell settings get global mobile_data | tr -d '\r')
+            for k in "$airplane" "$wifi" "$mobile"; do
+              case "$k" in ''|null|0|1|2|3) ;; *) exit 1;; esac
+            done
+            printf 'offline probe %s: airplane=%s wifi=%s mobile=%s\n' "$attempt" "$airplane" "$wifi" "$mobile" >> "$RUNNER_TEMP/onhand-qa/boot-status.log"
+            if [[ "$airplane/$wifi/$mobile" == "1/0/0" ]]; then break; fi
+            adb -s emulator-5554 shell svc wifi disable
+            adb -s emulator-5554 shell svc data disable
+            if [[ "$wifi" == "null" ]]; then adb -s emulator-5554 shell settings put global wifi_on 0; fi
+            adb -s emulator-5554 shell settings put global mobile_data 0
+            sleep 2
+          done
+          if [[ "$airplane/$wifi/$mobile" != "1/0/0" ]]; then
+            tail -n 8 "$RUNNER_TEMP/onhand-qa/boot-status.log"
+            exit 1
+          fi
+          PYTHONPATH=scripts python onhand-qa/r047-workflow-immediate/immediate_notice_guest.py onhand-qa/r047-workflow-target.json "$RUNNER_TEMP/onhand-apk" "$RUNNER_TEMP/onhand-qa/r047-workflow-immediate"
+      - name: Preserve only bounded synthetic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnHand-r047-Workflow-Immediate-Evidence
+          path: |
+            ${{ runner.temp }}/onhand-qa/boot-status.log
+            ${{ runner.temp }}/onhand-qa/r047-workflow-immediate/editor-boundary.json
+            ${{ runner.temp }}/onhand-qa/r047-workflow-immediate/smoke/smoke.json
+          if-no-files-found: warn
+          retention-days: 7
+
