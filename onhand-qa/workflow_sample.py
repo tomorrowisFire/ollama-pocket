@@ -104,6 +104,30 @@ def probe(serial):
         enter("WRONG","READY")
         need(result_visible("Condition matched. No step was executed.") is True,"expected_match_result_not_observed")
         receipt["steps"].append("Exact matching synthetic sample accepted without running a workflow step")
+        stage="actual_match_with_truncation_is_rejected"
+        truncated="Simulate truncated output"
+        tap_inside(EDITOR,truncated,upward_first=True)
+        checked=locate(EDITOR,lambda ns:True if any(n.get("package")==q.PACKAGE and
+           n.get("text")==truncated and n.get("class")=="android.widget.CheckBox" and
+           n.get("checked")=="true" for n in ns) else None,upward_first=True)
+        need(checked is True,"actual_truncated_option_not_checked")
+        tap_inside(EDITOR,"Check sample")
+        need(result_visible("Truncated output cannot pass.") is True,"expected_truncation_guard_not_observed")
+        step1=locate(EDITOR,lambda ns:True if qa.own_text(ns,"Step 1 of 2") else None,upward_first=True)
+        need(step1 is True,"sample_check_did_not_leave_current_step")
+        receipt["steps"].append("With truncation checked, the same otherwise exact sample was rejected and editor remained on step 1")
+        stage="switch_editor_step_without_sample_carryover"
+        tap_inside(EDITOR,"Next step")
+        step2_prompt="Return a JSON object with a result field summarizing the prior output."
+        second=locate(EDITOR,lambda ns:point_of_field(ns,step2_prompt),upward_first=True)
+        need(second is not None,"actual_second_step_known_prompt_not_observed")
+        second_sample=locate(EDITOR,lambda ns:point_of_field(ns,FIELD))
+        need(second_sample is not None,"sample_not_cleared_for_new_step")
+        reset=locate(EDITOR,lambda ns:True if any(n.get("package")==q.PACKAGE and
+            n.get("text")==truncated and n.get("class")=="android.widget.CheckBox" and
+            n.get("checked")=="false" for n in ns) else None)
+        need(reset is True,"truncation_marker_not_reset_for_new_step")
+        receipt["steps"].append("Explicit navigation to step 2 opened the correct rule and did not carry over the previous sample or truncation checkbox")
         receipt["status"]="PASS"
     except (ValueError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
         receipt.update(status="PARTIAL" if receipt["steps"] else "BLOCKED",failure_stage=stage,reason=type(exc).__name__)
@@ -134,3 +158,4 @@ if __name__=="__main__":
     report=probe("emulator-5554")
     q.write_json(a.out/"workflow-sample.json",{**qa.bind(t),**report})
     raise SystemExit(0 if report["status"]=="PASS" else 1)
+
