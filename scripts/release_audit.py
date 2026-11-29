@@ -12,7 +12,7 @@ from pathlib import Path
 
 PAGE = 16384
 NATIVE_REQUIRED = {
-    "libollama.so", "libllama-server.so", "libdeviceprobe.so",
+    "libollama.so", "libc++_shared.so", "libllama-server.so", "libdeviceprobe.so",
     "libllama-vulkan-server.so", "libggml-rpc-worker.so", "libllama-distributed-server.so",
     "libonhand_whisper.so", "libonhand_tts.so", "libsherpa-onnx-c-api.so", "libonnxruntime.so",
 }
@@ -99,7 +99,7 @@ def inspect_zip(path, require_coop=True):
         digest = hashlib.file_digest(f, "sha256").hexdigest()
     return {"artifact": Path(path).name, "sha256": digest, "kind": kind[1:],
             "status": "FAIL" if errors else "PASS", "native": rows, "errors": errors,
-            "scope": "static ELF/PT_LOAD and stored APK ZIP alignment only; no runtime or Play approval"}
+            "scope": "static native payload, ELF/PT_LOAD and stored APK ZIP alignment only; no runtime or Play approval"}
 
 def main():
     ap = argparse.ArgumentParser()
