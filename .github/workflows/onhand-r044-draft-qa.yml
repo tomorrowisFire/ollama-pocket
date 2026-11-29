@@ -136,6 +136,7 @@ jobs:
             ${{ runner.temp }}/onhand-qa/r044-draft/smoke/smoke.json
             ${{ runner.temp }}/onhand-qa/r044-draft/large-text-home.png
             ${{ runner.temp }}/onhand-qa/r044-draft/large-text-wide.png
+            ${{ runner.temp }}/onhand-qa/r044-draft/viewport-*.png
           if-no-files-found: warn
           retention-days: 7
 

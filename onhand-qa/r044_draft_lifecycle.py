@@ -7,6 +7,7 @@ import argparse
 import json
 import re
 import subprocess
+import struct
 import xml.etree.ElementTree as ET
 import onhand_virtual_eval as q
 import onhand_qa_session as qa
@@ -32,6 +33,34 @@ def real_visible_controls(tree, draft=None):
     if editor is None or any(point is None for point in buttons) or len(set(buttons + [editor])) != len(labels) + 1:
         return None
     return editor
+
+
+def viewport_controls(tree, draft):
+    # The accessible action is named differently when the automatic tablet
+    # sidebar is already visible. Both the panel and header can expose Close menu.
+    def actionable(label):
+        out=[]
+        for n in tree:
+            if n.get("package")!=q.PACKAGE or label not in (n.get("text"),n.get("content-desc")):
+                continue
+            if n.get("enabled")!="true" or n.get("clickable")!="true":continue
+            r=qa.rect_of(n)
+            if r and r[0]<r[2] and r[1]<r[3]:
+                out.append(((r[0]+r[2])//2,(r[1]+r[3])//2))
+        return out
+    editor=qa.composer(tree,draft)
+    attach=qa.only_control(tree,"Attach file")
+    send=qa.only_control(tree,"Send")
+    more=qa.only_control(tree,"Chat tools")
+    open_menu=actionable("Open chat history and menu")
+    close_menu=actionable("Close menu")
+    menu=[pt for pt in open_menu+close_menu if pt not in (editor,attach,send,more)]
+    layout={"exact_unsent_draft":editor is not None,"attachment_action":attach is not None,
+      "send_action":send is not None,"chat_tools_action":more is not None,
+      "open_menu_action_count":len(open_menu),"close_menu_action_count":len(close_menu),
+      "distinct_mandatory_controls":bool(menu) and all(pt is not None for pt in (editor,attach,send,more))
+       and len({editor,attach,send,more})==4}
+    return layout
 
 
 def normal_chat_control_height(tree):
@@ -185,23 +214,30 @@ def scenario(serial, out, smoke):
                  current_display(shell("wm","density"),"density")=="160" and
                  scaled(shell("settings","get","system","font_scale"),SCALE),
                  "viewport_override_exact_profile_not_applied")
-            nodes,_=qa.wait_ui(serial,lambda ns:real_visible_controls(ns,DRAFT),tries=12)
+            def ready(ns):
+                return qa.own_text(ns,"Normal chat") and viewport_controls(ns,DRAFT)["distinct_mandatory_controls"]
+            nodes,_=qa.wait_ui(serial,ready,tries=6)
+            current=nodes if nodes is not None else qa.ui_nodes(serial)
             case={"profile":label,"guest_size":size,"configured_font_126":True,
                   "exact_unsent_draft_and_named_controls":nodes is not None,
-                  "same_app_process":shell("pidof",q.PACKAGE)==pid_before}
+                  "same_app_process":shell("pidof",q.PACKAGE)==pid_before,
+                  "verified_normal_home":qa.own_text(current,"Normal chat"),
+                  "actual_empty_composer":qa.composer(current) is not None,
+                  "controls":viewport_controls(current,DRAFT)}
             result["expanded_viewport_cases"].append(case)
-            if nodes is None:
+            if case["verified_normal_home"]:
                 try:
-                    vis=qa.ui_nodes(serial)
-                    case["verified_normal_home"]=qa.own_text(vis,"Normal chat")
-                    case["actual_empty_composer"]=qa.composer(vis) is not None
-                    if case["verified_normal_home"]:
-                        path=Path(out)/"large-text-wide.png"
-                        qa.bounded_screen(serial,path)
-                        if path.is_file():result["wide_screenshot"]=qa.evidence(path,Path(out))
+                    path=Path(out)/("viewport-"+label+".png")
+                    qa.bounded_screen(serial,path)
+                    if path.is_file():
+                        with path.open("rb") as fh: hdr=fh.read(24)
+                        if len(hdr)==24 and hdr[12:16]==b"IHDR":
+                            case["framebuffer_pixels"]=list(struct.unpack(">II",hdr[16:24]))
+                            case["screenshot"]=qa.evidence(path,Path(out))
                 except (ValueError,OSError,ET.ParseError,subprocess.SubprocessError):pass
-                raise ValueError("viewport_same_draft_or_control_not_observed")
-        result["checks"].append("same synthetic draft and named controls present through five further exact viewport profiles")
+        all_profiles_pass=all(case["exact_unsent_draft_and_named_controls"] for case in result["expanded_viewport_cases"])
+        if all_profiles_pass:
+            result["checks"].append("same synthetic draft and named controls present through five further exact viewport profiles")
         stage = "force_stop_does_not_persist_model_free_draft"
         pid_after_resize=shell("pidof",q.PACKAGE)
         shell("am","force-stop",q.PACKAGE)
@@ -212,7 +248,10 @@ def scenario(serial, out, smoke):
         need(qa.composer(cold,DRAFT) is None,"model-free text unexpectedly carried beyond process lifespan")
         result["checks"].append("actual force-stopped process relaunch did not keep the unnamed model-free draft")
         result["model_free_draft_volatile_only"]=True
-        result["status"]="PASS"
+        if all_profiles_pass:
+            result["status"]="PASS"
+        else:
+            result.update(status="PARTIAL",failure_stage="expanded_named_viewport_matrix")
     except (ValueError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
         # Only release fixed classifier labels from this controlled guest.
         known={"fixed_display_profile_not_applied","same_draft_or_control_not_observed",
