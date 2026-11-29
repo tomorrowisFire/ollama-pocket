@@ -450,7 +450,9 @@ final class DocumentBatchUi {
             DocumentBatchPolicy.Source f=files.get(i);
             b.append("\n\nD").append(i+1).append(" · ").append(f.name).append('\n')
                 .append(owner.getString(R.string.batch_scope,Integer.toString(f.text.length()),s(f.partial?R.string.batch_partial:R.string.batch_extracted)));
-            if(f.kind==DocumentBatchPolicy.Kind.OFFICE)b.append('\n').append(s(R.string.attachment_office_note));
+            if(f.kind==DocumentBatchPolicy.Kind.OFFICE)b.append('\n').append(s(
+                f.name.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")?
+                R.string.attachment_source_zip_note:R.string.attachment_office_note));
             if(f.kind==DocumentBatchPolicy.Kind.PDF)b.append('\n').append(owner.getString(R.string.attachment_pdf_note,1,f.examined,f.pages,f.readable));
         }
         return b.toString();

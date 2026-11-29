@@ -702,6 +702,7 @@
     <string name="attachment_scope_changed">会話が変更されました。ファイルを再選択してください。</string>
     <string name="attachment_rpc_notice">抜粋の追加だけでは送信しません。協調推論を選択すると信頼済みゲスト端末で処理する場合があります。</string>
     <string name="attachment_office_note">Office は読み取り専用で、Word 段落、Excel 保存セル値、PPT スライド、HWPX 本文区分、OpenDocument テキストと保存セルを抽出します。数式やマクロは実行しません。書式、画像、ノート、繰り返しセル等は省略される場合があります。抜粋と原本を確認してください。</string>
+    <string name="attachment_source_zip_note">ZIP 分析は一部のソースコードとテキスト項目のみを読み取ります。項目名と範囲は抽出内容を示し、他のファイルや後続テキストは省略される場合があります。既知の機密パスを除外しますが、秘密情報を網羅的には検査しません。コードは実行しません。抜粋と原本を確認してください。</string>
     <string name="attachment_pdf_version">PDF テキスト抽出には Android 15 以降が必要です。他の対応ファイル形式は利用できます。</string>
     <string name="attachment_pdf_no_text">確認したページに読み取れるテキストがありません。OCR モードでページと言語を指定してください。</string>
     <string name="attachment_pdf_protected">パスワードが必要な PDF、または非対応のセキュリティ方式です。保護された文書は抽出しません。</string>

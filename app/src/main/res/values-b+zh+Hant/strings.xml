@@ -702,6 +702,7 @@
     <string name="attachment_scope_changed">對話已變更，請重新選擇檔案。</string>
     <string name="attachment_rpc_notice">加入摘錄不會傳送資料。之後選擇協作推論時，可信訪客裝置可能參與處理。</string>
     <string name="attachment_office_note">Office 僅唯讀擷取 Word 段落、Excel 儲存儲存格值、PPT 投影片、HWPX 正文區段和 OpenDocument 文字及儲存格記錄。不執行公式或巨集。格式、圖像、備註、重複儲存格等可能省略，請核對摘錄及原文。</string>
+    <string name="attachment_source_zip_note">ZIP 分析僅讀取部分原始碼與文字項目。項目名稱及範圍表示擷取內容，其他檔案或後續文字可能省略。略過已知敏感路徑，但不全面掃描秘密資訊。不執行程式碼。請核對摘錄與原文。</string>
     <string name="attachment_pdf_version">PDF 文字擷取需要 Android 15 或以上版本。其他支援的檔案格式仍可使用。</string>
     <string name="attachment_pdf_no_text">在已檢查頁面中未找到可讀文字。請嘗試 OCR 模式並選擇所需頁面及語言。</string>
     <string name="attachment_pdf_protected">此 PDF 需要密碼或使用不支援的安全機制。不擷取受保護的文件。</string>

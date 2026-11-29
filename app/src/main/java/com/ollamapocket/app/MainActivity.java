@@ -4886,7 +4886,8 @@ public final class MainActivity extends Activity {
         margin(text(preview.name,15,WHITE,true),panel,0,6);
         margin(text(getString(R.string.attachment_notice),12,WHITE,false),panel,0,6);
         margin(text(getString(R.string.attachment_rpc_notice),12,MUTED,false),panel,0,6);
-        if(preview.office)margin(text(getString(R.string.attachment_office_note),12,MUTED,false),panel,0,6);
+        if(preview.office)margin(text(getString(preview.name.toLowerCase(java.util.Locale.ROOT).endsWith(".zip")?
+            R.string.attachment_source_zip_note:R.string.attachment_office_note),12,MUTED,false),panel,0,6);
         if(preview.segment>0)margin(text(getString(R.string.attachment_range_note,preview.segment,preview.rangeStart+1,preview.rangeEnd),12,MUTED,false),panel,0,6);
         if(preview.pdf){
             margin(text(getString(R.string.attachment_pdf_note,preview.pdfFirst,preview.pdfFirst+preview.pdfExamined-1,preview.pdfPages,preview.pdfTextPages),12,MUTED,false),panel,0,6);
