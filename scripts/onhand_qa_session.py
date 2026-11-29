@@ -240,7 +240,7 @@ def settings_at(serial,key):
     menu,pane,_,_,intro=LOCALES[key]
     def inside(nodes):
         return any(node.get("package")==q.PACKAGE and node.get("text")==intro for node in nodes)
-    nodes,reason=wait_ui(serial,lambda nodes:inside(nodes) or only_control(nodes,menu) is not None)
+    nodes,reason=wait_ui(serial,lambda nodes:inside(nodes) or only_control(nodes,menu) is not None or only_control(nodes,pane) is not None)
     if nodes is None:
         return None,reason
     if inside(nodes):
@@ -735,7 +735,7 @@ def model_document_seed(serial,out):
         return failed(type(e).__name__)
 
 
-def scroll_to_own(serial, phrase, max_swipes=7, matcher=None):
+def scroll_to_own(serial, phrase, max_swipes=7, matcher=None, workspace_content=False):
     for i in range(max_swipes+1):
         nodes=ui_nodes(serial)
         point=matcher(nodes) if matcher is not None else only_control(nodes,phrase)
@@ -745,6 +745,11 @@ def scroll_to_own(serial, phrase, max_swipes=7, matcher=None):
         views=[rect_of(n) for n in nodes if n.get("package")==q.PACKAGE and n.get("scrollable")=="true"
                and n.get("class")=="android.widget.ScrollView"]
         bounds=[r for r in views if r and r[3]-r[1]>=130]
+        if workspace_content and len(bounds)==2:
+            left,right=sorted(bounds,key=lambda r:r[0])
+            # Only accept distinct left sidebar + right content; do not guess among overlaps.
+            if right[0] < left[2] or right[0] < left[0]+100:return None,None
+            bounds=[right]
         if len(bounds)!=1:return None,None
         x1,y1,x2,y2=bounds[0];x=(x1+x2)//2;h=y2-y1
         q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+h*8//10),str(x),str(y1+h*3//10),"420")
@@ -767,21 +772,26 @@ def workspace_layout_seed(serial,out):
             if "Override" in q.adb("-s",serial,"shell","wm",cmd):
                 raise ValueError("existing_display_override")
         try:
-            q.adb("-s",serial,"shell","wm","size","1080x1440")
-            q.adb("-s",serial,"shell","wm","density","240")
-            if ("Override size: 1080x1440" not in q.adb("-s",serial,"shell","wm","size")
-                or "Override density: 240" not in q.adb("-s",serial,"shell","wm","density")):
+            q.adb("-s",serial,"shell","wm","size","1320x1600")
+            q.adb("-s",serial,"shell","wm","density","220")
+            if ("Override size: 1320x1600" not in q.adb("-s",serial,"shell","wm","size")
+                or "Override density: 220" not in q.adb("-s",serial,"shell","wm","density")):
                 raise ValueError("layout_display_override_not_verified")
-            result["verified_override"]={"width":1080,"height":1440,"dpi":240}
+            result["verified_override"]={"width":1320,"height":1600,"dpi":220}
+            state="wide_app_launch"
+            # 960 dp leaves space above both the 720 dp tablet threshold and 820 dp sidebar minimum.
+            q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE,timeout=8)
             if q.launch_explicit(serial)["status"]!="PASS":
                 raise ValueError("layout_app_not_foreground")
+            state="wide_settings_navigation"
             ready,why=settings_at(serial,"en")
             if ready is None:
+                result["settings_observation"]=why
                 raise ValueError("layout_settings_not_visible")
             title="Screen layout"
             def control(choice,rendered):
                 attr=lambda nodes: only_control(nodes,f"{title} {choice} · {rendered}") or only_control(nodes,f"{title}\n{choice} · {rendered}")
-                _,point=scroll_to_own(serial,title,matcher=attr)
+                _,point=scroll_to_own(serial,title,matcher=attr,workspace_content=True)
                 return point
             def set_mode(current,actual,choice):
                 tap(serial,control(current,actual))
