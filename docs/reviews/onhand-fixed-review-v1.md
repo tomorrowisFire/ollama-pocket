@@ -1,0 +1,5 @@
+# OnHand AI fixed evidence review v1
+
+The previous 82.2/100 is a historical provisional estimate, not a reproducible product score. The fixed product rubric retains the five dimensions and ten Stage10 domains; actual item evidence and predeclared fixture, model, device, success/latency/resource thresholds are mandatory. Untested criteria are null. No subjective score bump or downgrade based on test counts alone. A new build is compared only on comparable, re-executed criteria; retained scores remain historical. This document does not relax any actual Stage10 or release gate.
+
+The separate 30-group CI evidence index is calculated from exact r031 official and r032 candidate workflow step receipts. It is not a physical or independent product score. The two JSON files preserve the criteria, per-step run/job evidence, and unknown status. The evidence-index evaluator was checked in the current tool execution with one success, one failure and 28 unrun synthetic cases; product score remained null. Physical and independent evaluation deferred; do not restart virtual QA. No official app code changes from this QA documentation.

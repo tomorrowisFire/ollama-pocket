@@ -1,0 +1,220 @@
+{
+  "schema": 1,
+  "version": "ONHAND_FIXED_REVIEW_V1",
+  "scope": "Separate CI evidence index and actual product rubric; no host-to-product score conversion.",
+  "domains": [
+    {
+      "id": "A",
+      "name": "일상 활용",
+      "host_checks": [
+        "Test local chat branching and completed-turn context",
+        "Test local conversation search and export helpers",
+        "Test cold-start readiness and cancellation"
+      ],
+      "scenario": "Stage10 A: three local turns; edit, regenerate, cancel, resume and preserve history/draft."
+    },
+    {
+      "id": "B",
+      "name": "문서 분석",
+      "host_checks": [
+        "Test bounded local attachment text extraction",
+        "Test document snapshot and structured report",
+        "Test source-grounded deep follow-up session"
+      ],
+      "scenario": "Stage10 B: synthetic TXT/Office/PDF/OCR/ZIP with fixed ground truth; provenance, ranges, omitted body, exports."
+    },
+    {
+      "id": "C",
+      "name": "프로그래밍",
+      "host_checks": [
+        "Test safe Markdown parser (pure Java)",
+        "Test bounded rich answer blocks and simple formula rendering",
+        "Test bounded local inference protocol"
+      ],
+      "scenario": "Stage10 C: fixed two calculation and input-validation coding tasks; copy and run generated code in isolated fixture harness; no claim of built-in execution."
+    },
+    {
+      "id": "D",
+      "name": "업무 자동화",
+      "host_checks": [
+        "Test independent conditional workflow graph and checkpoint replay",
+        "Test independent vision request ownership, MCP replies and durable workflow attempts",
+        "Test workflow sample and resume readiness"
+      ],
+      "scenario": "Stage10 D: fixed ten-step plan, injected failing step, bounded retry, pause/cancel/resume, isolated process-death recovery."
+    },
+    {
+      "id": "E",
+      "name": "클라우드 AI",
+      "host_checks": [
+        "Test offline SSE protocol fixtures",
+        "Test API request review and projected session spending",
+        "Test cloud scope and authenticated encryption (pure Java)"
+      ],
+      "scenario": "Stage10 E: authorized synthetic provider requests, endpoint/authorization errors, streaming, cancellation, usage/cost."
+    },
+    {
+      "id": "F",
+      "name": "음성 대화",
+      "host_checks": [
+        "Test actual Whisper model and native cancellation on host",
+        "Test actual Korean English Japanese neural TTS and JNI on host",
+        "Test voice queue policy and Unicode boundaries"
+      ],
+      "scenario": "Stage10 F: fixed multilingual synthetic speech and reply texts, microphone permissions, STT/TTS, interruption, audio route."
+    },
+    {
+      "id": "G",
+      "name": "로컬 AI",
+      "host_checks": [
+        "Test bounded local inference protocol",
+        "Test live-RAM budget and RPC split planner (pure Java)",
+        "Verify pinned VLM archive and actual synthetic JPEG inference"
+      ],
+      "scenario": "Stage10 G: same model and prompt, CPU/Vulkan and model-free RPC guest, disconnect, real tokens and resource measurements."
+    },
+    {
+      "id": "H",
+      "name": "UI/UX",
+      "host_checks": [
+        "Test responsive workspace policy (pure Java)",
+        "Verify approved launcher asset and shared brand theme",
+        "Test independent chart artifacts, accessible action layout and local agent profiles"
+      ],
+      "scenario": "Stage10 H: 360/600/720/840/1024dp, landscape, IME, 126% enlarged fonts, split screen and accessibility."
+    },
+    {
+      "id": "I",
+      "name": "다국어",
+      "host_checks": [
+        "Verify OnHand AI brand and locale resource parity",
+        "Audit direct Hangul UI literals",
+        "Test voice queue policy and Unicode boundaries"
+      ],
+      "scenario": "Stage10 I: KO/EN/JA/zh-Hans/zh-Hant, fixed screens and errors, native-language review, font fitting and voice support."
+    },
+    {
+      "id": "J",
+      "name": "보안·데이터 보호",
+      "host_checks": [
+        "Test AES-GCM loopback tunnel",
+        "Test private deep-session cipher, atomic store, exact plan and completed dialogue",
+        "Test credential, PDF cache and RPC socket ownership policies"
+      ],
+      "scenario": "Stage10 J: reviewed transfer/revoke, credential and document cache, encrypted storage, backup/update and network logs."
+    }
+  ],
+  "dimensions": [
+    {
+      "key": "task",
+      "max": 30,
+      "items": [
+        [
+          "completion",
+          10
+        ],
+        [
+          "correctness",
+          10
+        ],
+        [
+          "scope_disclosure",
+          10
+        ]
+      ]
+    },
+    {
+      "key": "usability",
+      "max": 25,
+      "items": [
+        [
+          "discoverability",
+          5
+        ],
+        [
+          "interaction",
+          5
+        ],
+        [
+          "clarity",
+          5
+        ],
+        [
+          "error_guidance",
+          5
+        ],
+        [
+          "accessibility",
+          5
+        ]
+      ]
+    },
+    {
+      "key": "reliability",
+      "max": 20,
+      "items": [
+        [
+          "repeatability",
+          5
+        ],
+        [
+          "cancel",
+          5
+        ],
+        [
+          "recovery",
+          5
+        ],
+        [
+          "data_integrity",
+          5
+        ]
+      ]
+    },
+    {
+      "key": "performance",
+      "max": 15,
+      "items": [
+        [
+          "latency",
+          5
+        ],
+        [
+          "resource_budget",
+          5
+        ],
+        [
+          "sustained_execution",
+          5
+        ]
+      ]
+    },
+    {
+      "key": "privacy",
+      "max": 10,
+      "items": [
+        [
+          "reviewed_authorization",
+          5
+        ],
+        [
+          "no_unapproved_disclosure",
+          5
+        ]
+      ]
+    }
+  ],
+  "gate": {
+    "mean_min": 92,
+    "each_min": 90,
+    "unresolved_critical": 0,
+    "unresolved_repeated": 0
+  },
+  "rules": [
+    "Each actual rubric item requires a locked representative task, expected result, device/model/fixture/thresholds and evidence. Award full item weight for PASS, zero for observed FAIL, and null for NOT_RUN/BLOCKED. Do not normalize away missing items or replace them with zero.",
+    "No official product score or comparable delta until every actual criterion is measured with independent evidence; host CI evidence cannot grant runtime quality points.",
+    "Keep prior 82.2 estimate as historical, non-comparable; freeze actual rubric IDs/weights and scenario, environment and success limits before a baseline. Reuse prior observations only as clearly dated historical references, not proof for a new SHA. Re-run affected checks and required integration regression; compare identical criteria under identical conditions; changed conditions require a separately labeled baseline.",
+    "No score bonus for a greater number of assertions, unchanged PASS checks, or unverified claims. Detect regressions using the same criterion on both commits.",
+    "Physical tests and independent evaluation deferred. Virtual-emulator development remains stopped. Host test step successes are an evidence index only."
+  ]
+}

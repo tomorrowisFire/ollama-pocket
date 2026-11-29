@@ -1,0 +1,890 @@
+{
+  "schema": 1,
+  "rubric_version": "ONHAND_FIXED_REVIEW_V1",
+  "historical_provisional": {
+    "revision": "r032",
+    "mean": 82.2,
+    "comparable": false,
+    "reason": "Prior subjective estimate without locked per-item evidence"
+  },
+  "releases": [
+    {
+      "revision": "r031",
+      "commit": "3ed2edc9b9654ccc717d15e207910279ddd7a8c2",
+      "run_ids": [
+        46245275755,
+        46245275687
+      ],
+      "host_evidence": {
+        "PASS": 30,
+        "FAIL": 0,
+        "NOT_RUN": 0
+      },
+      "domains": [
+        {
+          "id": "A",
+          "name": "일상 활용",
+          "checks": [
+            {
+              "name": "Test local chat branching and completed-turn context",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test local conversation search and export helpers",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test cold-start readiness and cancellation",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "B",
+          "name": "문서 분석",
+          "checks": [
+            {
+              "name": "Test bounded local attachment text extraction",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test document snapshot and structured report",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test source-grounded deep follow-up session",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "C",
+          "name": "프로그래밍",
+          "checks": [
+            {
+              "name": "Test safe Markdown parser (pure Java)",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test bounded rich answer blocks and simple formula rendering",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test bounded local inference protocol",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "D",
+          "name": "업무 자동화",
+          "checks": [
+            {
+              "name": "Test independent conditional workflow graph and checkpoint replay",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test independent vision request ownership, MCP replies and durable workflow attempts",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test workflow sample and resume readiness",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "E",
+          "name": "클라우드 AI",
+          "checks": [
+            {
+              "name": "Test offline SSE protocol fixtures",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test API request review and projected session spending",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test cloud scope and authenticated encryption (pure Java)",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "F",
+          "name": "음성 대화",
+          "checks": [
+            {
+              "name": "Test actual Whisper model and native cancellation on host",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905748,
+                  "job": "embedded-voice-host",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test actual Korean English Japanese neural TTS and JNI on host",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905748,
+                  "job": "embedded-voice-host",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test voice queue policy and Unicode boundaries",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "G",
+          "name": "로컬 AI",
+          "checks": [
+            {
+              "name": "Test bounded local inference protocol",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test live-RAM budget and RPC split planner (pure Java)",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275687,
+                  "job_id": 141290905688,
+                  "job": "secure-relay-unit-test",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Verify pinned VLM archive and actual synthetic JPEG inference",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905928,
+                  "job": "vision-inference-host",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "H",
+          "name": "UI/UX",
+          "checks": [
+            {
+              "name": "Test responsive workspace policy (pure Java)",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Verify approved launcher asset and shared brand theme",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test independent chart artifacts, accessible action layout and local agent profiles",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "I",
+          "name": "다국어",
+          "checks": [
+            {
+              "name": "Verify OnHand AI brand and locale resource parity",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Audit direct Hangul UI literals",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test voice queue policy and Unicode boundaries",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "J",
+          "name": "보안·데이터 보호",
+          "checks": [
+            {
+              "name": "Test AES-GCM loopback tunnel",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275687,
+                  "job_id": 141290905688,
+                  "job": "secure-relay-unit-test",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test private deep-session cipher, atomic store, exact plan and completed dialogue",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test credential, PDF cache and RPC socket ownership policies",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46245275755,
+                  "job_id": 141290905585,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "actual_product_score": null,
+      "independent_reviews_completed": 0,
+      "physical_tests": "NOT_RUN"
+    },
+    {
+      "revision": "r032",
+      "commit": "0ae1f1e020b3bbca48fc37eae0eaecc27f83e7aa",
+      "run_ids": [
+        46249571321,
+        46249571404
+      ],
+      "host_evidence": {
+        "PASS": 30,
+        "FAIL": 0,
+        "NOT_RUN": 0
+      },
+      "domains": [
+        {
+          "id": "A",
+          "name": "일상 활용",
+          "checks": [
+            {
+              "name": "Test local chat branching and completed-turn context",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test local conversation search and export helpers",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test cold-start readiness and cancellation",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "B",
+          "name": "문서 분석",
+          "checks": [
+            {
+              "name": "Test bounded local attachment text extraction",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test document snapshot and structured report",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test source-grounded deep follow-up session",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "C",
+          "name": "프로그래밍",
+          "checks": [
+            {
+              "name": "Test safe Markdown parser (pure Java)",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test bounded rich answer blocks and simple formula rendering",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test bounded local inference protocol",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "D",
+          "name": "업무 자동화",
+          "checks": [
+            {
+              "name": "Test independent conditional workflow graph and checkpoint replay",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test independent vision request ownership, MCP replies and durable workflow attempts",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test workflow sample and resume readiness",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "E",
+          "name": "클라우드 AI",
+          "checks": [
+            {
+              "name": "Test offline SSE protocol fixtures",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test API request review and projected session spending",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test cloud scope and authenticated encryption (pure Java)",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "F",
+          "name": "음성 대화",
+          "checks": [
+            {
+              "name": "Test actual Whisper model and native cancellation on host",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476830,
+                  "job": "embedded-voice-host",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test actual Korean English Japanese neural TTS and JNI on host",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476830,
+                  "job": "embedded-voice-host",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test voice queue policy and Unicode boundaries",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "G",
+          "name": "로컬 AI",
+          "checks": [
+            {
+              "name": "Test bounded local inference protocol",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test live-RAM budget and RPC split planner (pure Java)",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571404,
+                  "job_id": 141304477051,
+                  "job": "secure-relay-unit-test",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Verify pinned VLM archive and actual synthetic JPEG inference",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476643,
+                  "job": "vision-inference-host",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "H",
+          "name": "UI/UX",
+          "checks": [
+            {
+              "name": "Test responsive workspace policy (pure Java)",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Verify approved launcher asset and shared brand theme",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test independent chart artifacts, accessible action layout and local agent profiles",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "I",
+          "name": "다국어",
+          "checks": [
+            {
+              "name": "Verify OnHand AI brand and locale resource parity",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Audit direct Hangul UI literals",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test voice queue policy and Unicode boundaries",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "J",
+          "name": "보안·데이터 보호",
+          "checks": [
+            {
+              "name": "Test AES-GCM loopback tunnel",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571404,
+                  "job_id": 141304477051,
+                  "job": "secure-relay-unit-test",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test private deep-session cipher, atomic store, exact plan and completed dialogue",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            },
+            {
+              "name": "Test credential, PDF cache and RPC socket ownership policies",
+              "status": "PASS",
+              "evidence": [
+                {
+                  "run_id": 46249571321,
+                  "job_id": 141304476792,
+                  "job": "compile",
+                  "status": "success"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "actual_product_score": null,
+      "independent_reviews_completed": 0,
+      "physical_tests": "NOT_RUN"
+    }
+  ],
+  "actual_score_delta": null,
+  "synthetic_fixture_validation": "PASS (one failed, one passed, 28 unrun criteria; no actual score)"
+}
