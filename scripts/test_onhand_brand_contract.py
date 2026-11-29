@@ -163,6 +163,15 @@ assert "DeepSessionPayload.encode(published,extra,session)" in save_private
 assert "DeepSessionAndroidStorage.open(owner,id,expected==null)" in save_private
 assert "store.write(expected,payload)" in save_private and "java.util.Arrays.fill(payload,(byte)0)" in save_private
 assert "savedSessionRevision!=previousRevision" in save_private and "session.count()!=turns" in save_private
+assert save_private.index("DeepSessionSaveRecovery.capture(id,expected,payload)") < save_private.index("store.write(expected,payload)")
+assert "if(uncertainSave!=null){reviewPendingPrivateSave();return;}" in save_private
+recovery_private=deep_batch.split("private void reviewPendingPrivateSave(",1)[1].split("private boolean privateUiReady(",1)[0]
+assert "DeepSessionAndroidStorage.open(owner,receipt.workspace,false)" in recovery_private
+assert "DeepSessionSaveRecovery.inspect(receipt,receipt.workspace,saved.revision(),payload)" in recovery_private
+assert "uncertainSave!=receipt" in recovery_private
+assert "store.write(" not in recovery_private and "discardReviewed(" not in recovery_private
+assert "case CONFLICT:" in recovery_private and "confirm(R.string.deep_session_recovery_conflict," in recovery_private
+
 restore_private=deep_batch.split("private void readPrivateSession(",1)[1].split("private void reviewPrivateDiscard(",1)[0]
 assert "DeepSessionAndroidStorage.open(owner,id,false)" in restore_private
 assert "DeepSessionPayload.decode(payload)" in restore_private
@@ -183,7 +192,7 @@ assert "savedSessionId=" not in staging_private and "store.write(" not in stagin
 assert "cleanupStaging=button(panel,R.string.deep_session_cleanup,this::browseOrphanStaging)" in deep_batch
 
 session_keys=set(re.findall(r"R\.string\.(deep_session_[a-z_]+)",main+deep_batch))
-assert len(session_keys)==21
+assert len(session_keys)==29
 for locale in ("values","values-ko","values-ja","values-b+zh+Hans","values-b+zh+Hant"):
     strings=ET.parse(res/locale/"strings.xml").getroot().findall("string")
     names=[e.get("name") for e in strings if e.get("name","").startswith("deep_session_")]

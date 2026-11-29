@@ -1496,4 +1496,12 @@
     <string name="deep_session_cleanup_empty">沒有可清理的中斷儲存檔案</string>
     <string name="deep_session_cleanup_notice">僅永久刪除選取的未完成加密暫存檔案？已儲存的工作階段不會被刪除。此操作無法復原。</string>
     <string name="deep_session_cleanup_done">已刪除中斷儲存的暫存檔案</string>
+    <string name="deep_session_recover_save">檢查上次儲存結果</string>
+    <string name="deep_session_save_uncertain">上次儲存結果不確定</string>
+    <string name="deep_session_recovery_notice">是否在不寫入資料的情況下檢查上次儲存的對應副本？不會重新執行儲存。</string>
+    <string name="deep_session_recovery_confirmed">已確認上次儲存的資料一致</string>
+    <string name="deep_session_recovery_not_committed">上次儲存未提交。僅在需要時重新儲存。</string>
+    <string name="deep_session_recovery_conflict">儲存副本已變更或不存在</string>
+    <string name="deep_session_conflict_notice">保留所有已儲存副本，僅解除目前工作區與上次儲存的關聯？之後可手動儲存新副本。</string>
+    <string name="deep_session_recovery_detached">已解除上次儲存的關聯</string>
 </resources>

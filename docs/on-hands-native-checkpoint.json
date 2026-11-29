@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r017-reviewed-staging-cleanup-candidate",
+  "revision": "F12-file-intake-r018-read-only-save-recovery-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "82df4923be4d1f9c5d581ff8f64b7329e96d8ab8",
+  "priorCandidate": "857786ba3be47d7d6c08adc48ede5323a35b2a4d",
   "modules": [
     {
       "stage": "A-text",
@@ -175,7 +175,11 @@
     {
       "stage": "AS-reviewed-orphan-cleanup",
       "sha": "50c0c3517f62667b4953d036dd1f5b39c93d5b4c"
+    },
+    {
+      "stage": "AT-save-uncertainty-receipt",
+      "sha": "273d3078d8029fd553eb61feb47d89d5414b1377"
     }
   ],
-  "reason": "r016 exact CI pending on validation. Detached r017 adds AS reviewed staging cleanup, private-root Android adapter, explicit selection/review/discard UI, four labels across five locales, exact scope and seventh host regression. AS exact host fixture PASS 29 checks. Android compile/UI/process-death and integrated exact CI NOT_RUN. No automatic deletion, grant, inference or production change."
+  "reason": "r016 exact required six jobs PASS; official promotion confirmed and official push revalidation pending. Preserve detached r017; add AT host-tested receipt classification, explicit read-only same-ID recovery UI, eight labels across five locales and exact test/scope gate. Only matching authenticated payload may confirm prior saved state; no automatic write or delete, conflict requires separate confirmation to detach in-memory association. AT host 29/29 PASS; combined CI and Android UI/process death NOT_RUN."
 }

@@ -1496,4 +1496,12 @@
     <string name="deep_session_cleanup_empty">No eligible interrupted-save files found</string>
     <string name="deep_session_cleanup_notice">Permanently discard only the selected incomplete encrypted staging file? Saved session copies are not deleted. This action cannot be undone.</string>
     <string name="deep_session_cleanup_done">Interrupted-save file discarded</string>
+    <string name="deep_session_recover_save">Check previous save</string>
+    <string name="deep_session_save_uncertain">Previous save result uncertain</string>
+    <string name="deep_session_recovery_notice">Check the exact saved copy from the previous attempt without writing any data? This check does not restart the save.</string>
+    <string name="deep_session_recovery_confirmed">Previous payload confirmed in saved storage</string>
+    <string name="deep_session_recovery_not_committed">Previous save was not committed; save again only if desired.</string>
+    <string name="deep_session_recovery_conflict">Saved copy changed or is missing</string>
+    <string name="deep_session_conflict_notice">Keep all stored copies and detach the current workspace from the previous save? You may then explicitly save a new copy.</string>
+    <string name="deep_session_recovery_detached">Previous save association detached</string>
 </resources>

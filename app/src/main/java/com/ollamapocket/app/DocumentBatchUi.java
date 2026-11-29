@@ -42,6 +42,7 @@ final class DocumentBatchUi {
     private Button saveResumeProgress,savePrivateSession,restorePrivateSession,deletePrivateSession,cleanupStaging;
     private String savedSessionId;
     private byte[] savedSessionRevision;
+    private DeepSessionSaveRecovery.Receipt uncertainSave;
     private DocumentBatchPolicy.Plan analyzed;
     private int reportRequests;
     private long reportElapsedMillis;
@@ -106,8 +107,9 @@ final class DocumentBatchUi {
         resumeBatch.setEnabled(idle&&DocumentBatchPolicy.canResume(analyzed,resumePrefix()));
         saveResumeProgress.setVisibility(resumeProgressReport==null?View.GONE:View.VISIBLE);
         saveResumeProgress.setEnabled(idle&&resumeProgressReport!=null&&owner instanceof MainActivity);
-        savePrivateSession.setText(savedSessionId==null?R.string.deep_session_save:R.string.deep_session_update);
-        savePrivateSession.setEnabled(idle&&result!=null&&analyzed!=null);
+        savePrivateSession.setText(uncertainSave!=null?R.string.deep_session_recover_save:
+            savedSessionId==null?R.string.deep_session_save:R.string.deep_session_update);
+        savePrivateSession.setEnabled(idle&&(uncertainSave!=null||result!=null&&analyzed!=null));
         restorePrivateSession.setEnabled(idle&&sources==null&&result==null);
         deletePrivateSession.setEnabled(idle);
         cleanupStaging.setEnabled(idle);
@@ -220,7 +222,7 @@ final class DocumentBatchUi {
         AlertDialog c=confirmation;confirmation=null;if(c!=null)c.dismiss();
         AlertDialog d=dialog;dialog=null;if(d!=null)d.dismiss();
         sources=null;result=null;resumeCheckpoint=null;analyzed=null;followSession=null;
-        resumeProgressReport=null;savedSessionId=null;savedSessionRevision=null;
+        resumeProgressReport=null;savedSessionId=null;savedSessionRevision=null;uncertainSave=null;
         if(followTranscript!=null)followTranscript.setText("");
     }
     private void stop(){
@@ -505,8 +507,9 @@ final class DocumentBatchUi {
         return bound;
     }
     private void savePrivateSession(){
-        if(!visible()||busy()||reward.blocked()||confirmation!=null||!eligible.getAsBoolean()||
-                result==null||analyzed==null)return;
+        if(!visible()||busy()||reward.blocked()||confirmation!=null||!eligible.getAsBoolean())return;
+        if(uncertainSave!=null){reviewPendingPrivateSave();return;}
+        if(result==null||analyzed==null)return;
         final DocumentBatchReport published;
         try{published=privatePublishedReport();}
         catch(RuntimeException invalid){toast(R.string.deep_session_failed);return;}
@@ -525,6 +528,8 @@ final class DocumentBatchUi {
                     followSession!=session||(session!=null&&session.count()!=turns)||
                     !java.util.Objects.equals(savedSessionId,previousId)||savedSessionRevision!=previousRevision)return;
             status.setText(title);
+            java.util.concurrent.atomic.AtomicReference<DeepSessionSaveRecovery.Receipt> attempted=
+                new java.util.concurrent.atomic.AtomicReference<>();
             boolean launched=work((lease,screen,main)->{
                 check();
                 byte[] payload=DeepSessionPayload.encode(published,extra,session);
@@ -537,18 +542,69 @@ final class DocumentBatchUi {
                     }
                     DeepSessionCheckpointStore store=DeepSessionAndroidStorage.open(owner,id,expected==null);
                     check();
+                    attempted.set(DeepSessionSaveRecovery.capture(id,expected,payload));
                     return store.write(expected,payload);
                 }finally{java.util.Arrays.fill(payload,(byte)0);}
             },revision->{
                 if(!eligible.getAsBoolean()||analyzed!=published.plan||result!=published.result)return;
-                savedSessionId=id;savedSessionRevision=revision.clone();
+                savedSessionId=id;savedSessionRevision=revision.clone();uncertainSave=null;
                 status.setText(s(R.string.deep_session_saved)+" · "+id);
                 toast(R.string.deep_session_saved);
-            },error->{status.setText(R.string.deep_session_failed);toast(R.string.deep_session_failed);});
+            },error->{
+                if(attempted.get()!=null){
+                    uncertainSave=attempted.get();
+                    status.setText(s(R.string.deep_session_save_uncertain)+" · "+id);
+                    toast(R.string.deep_session_save_uncertain);
+                }else privateFailure();
+            });
             if(!launched)status.setText(R.string.deep_session_failed);
         });
     }
 
+
+    /** Resolve only the prior reviewed save, using an authenticated read of the same workspace.
+     * The receipt is process-local and never initiates another write. */
+    private void reviewPendingPrivateSave(){
+        final DeepSessionSaveRecovery.Receipt receipt=uncertainSave;
+        if(receipt==null||!privateUiReady()||confirmation!=null)return;
+        confirm(R.string.deep_session_recover_save,s(R.string.deep_session_recovery_notice)+"\n\n"+receipt.workspace,()->{
+            if(!privateUiReady()||uncertainSave!=receipt)return;
+            work((lease,screen,main)->{
+                check();
+                DeepSessionCheckpointStore store=DeepSessionAndroidStorage.open(owner,receipt.workspace,false);
+                DeepSessionCheckpointStore.Snapshot saved=store.read();
+                if(saved==null)return DeepSessionSaveRecovery.inspect(receipt,receipt.workspace,null,null);
+                byte[] payload=saved.payload();
+                try{
+                    check();
+                    return DeepSessionSaveRecovery.inspect(receipt,receipt.workspace,saved.revision(),payload);
+                }finally{java.util.Arrays.fill(payload,(byte)0);}
+            },assessment->{
+                if(cancelRequested||!privateUiReady()||uncertainSave!=receipt)return;
+                switch(assessment.outcome){
+                    case SAVED:
+                        savedSessionId=receipt.workspace;savedSessionRevision=assessment.revision();uncertainSave=null;
+                        status.setText(s(R.string.deep_session_recovery_confirmed)+" · "+receipt.workspace);
+                        toast(R.string.deep_session_recovery_confirmed);break;
+                    case NOT_COMMITTED:
+                        uncertainSave=null;
+                        status.setText(R.string.deep_session_recovery_not_committed);break;
+                    case CONFLICT:
+                        status.setText(R.string.deep_session_recovery_conflict);
+                        confirm(R.string.deep_session_recovery_conflict,s(R.string.deep_session_conflict_notice),()->{
+                            if(!privateUiReady()||uncertainSave!=receipt)return;
+                            // Detach only the in-memory save association. No stored file is written or deleted.
+                            savedSessionId=null;savedSessionRevision=null;uncertainSave=null;
+                            status.setText(R.string.deep_session_recovery_detached);enabled();
+                        });
+                        break;
+                }
+                enabled();
+            },error->{
+                if(uncertainSave==receipt){status.setText(R.string.deep_session_save_uncertain);toast(R.string.deep_session_save_uncertain);}
+            });
+        });
+    }
     private boolean privateUiReady(){
         return visible()&&!busy()&&!reward.blocked()&&eligible.getAsBoolean();
     }
@@ -663,6 +719,7 @@ final class DocumentBatchUi {
                 },removed->{
                     if(!eligible.getAsBoolean())return;
                     if(removed.equals(savedSessionId)){savedSessionId=null;savedSessionRevision=null;}
+                    if(uncertainSave!=null&&removed.equals(uncertainSave.workspace))uncertainSave=null;
                     status.setText(R.string.deep_session_deleted);toast(R.string.deep_session_deleted);
                 },error->privateFailure());
             });

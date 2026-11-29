@@ -1496,4 +1496,12 @@
     <string name="deep_session_cleanup_empty">整理できる中断保存ファイルはありません</string>
     <string name="deep_session_cleanup_notice">選択した未完了の暗号化一時ファイルだけを完全に削除しますか？保存済みセッションは削除されません。この操作は元に戻せません。</string>
     <string name="deep_session_cleanup_done">中断保存の一時ファイルを削除しました</string>
+    <string name="deep_session_recover_save">前回の保存結果を確認</string>
+    <string name="deep_session_save_uncertain">前回の保存結果が不明です</string>
+    <string name="deep_session_recovery_notice">データを書き込まずに前回の保存内容を確認しますか？保存を再実行することはありません。</string>
+    <string name="deep_session_recovery_confirmed">前回の保存データの一致を確認しました</string>
+    <string name="deep_session_recovery_not_committed">前回の保存は反映されていません。必要な場合のみ再保存してください。</string>
+    <string name="deep_session_recovery_conflict">保存内容が変更されたか存在しません</string>
+    <string name="deep_session_conflict_notice">保存済みのコピーはすべて保持し、現在の作業領域との関連付けだけを解除しますか？その後、新しいコピーを明示的に保存できます。</string>
+    <string name="deep_session_recovery_detached">前回の保存との関連付けを解除しました</string>
 </resources>
