@@ -363,7 +363,64 @@ def composer(nodes, expected=None):
                 candidates.append(((x1+x2)//2,(y1+y2)//2))
     return candidates[0] if len(candidates)==1 else None
 
-def chat_attachment_gate(serial):
+def model_free_preview_seed(serial,out,typed):
+    """Check an actual file preview, not inference, and never modify the tested app draft."""
+    result={"status":"BLOCKED","steps":[]}
+    stage="synthetic_fixture"
+    def blocked(reason):
+        return {**result,"failure_stage":stage,"reason":reason},None
+    def pass_step(case):
+        result["steps"].append({"case":case,"status":"PASS"})
+    try:
+        if not re.fullmatch(r"emulator-[0-9]+",serial) or any(
+            q.adb("-s",serial,"shell","settings","get","global",k)!=v
+            for k,v in (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
+            return blocked("offline_guard")
+        filename="OnHand-QA-preview-only.txt"
+        sample="Offline read-only preview. Rivet count is 23. Synthetic test only."
+        path=out/filename
+        remote="/sdcard/Download/"+filename
+        with path.open("x",encoding="utf-8") as f:f.write(sample+"\n")
+        q.adb("-s",serial,"push",str(path),remote)
+        if q.adb("-s",serial,"shell","sha256sum",remote).split()[0:1]!=[q.sha256(path)]:
+            return blocked("guest_fixture_hash")
+        stage="no_model_normal_range"
+        point=only_control(typed,"Attach file")
+        if point is None:return blocked("no_exact_attach_control")
+        tap(serial,point)
+        nodes,why=wait_ui(serial,lambda ns:own_text(ns,"Text / Office / PDF text") and
+                          (only_control(ns,"OK") or only_control(ns,"Ok")) is not None)
+        if nodes is None:return blocked("range_dialog_not_visible")
+        pass_step("normal no-model Attach opens the actual bounded range dialog")
+        tap(serial,only_control(nodes,"OK") or only_control(nodes,"Ok"))
+        stage="actual_system_picker"
+        picked,why=local_picker_file(serial,filename)
+        if not picked:return blocked(why)
+        stage="read_only_review"
+        def review(ns):
+            return (own_text(ns,"Preview extracted text")
+                and any(n.get("package")==q.PACKAGE and n.get("class")=="android.widget.TextView"
+                    and sample in n.get("text","") and n.get("long-clickable")!="true" for n in ns))
+        nodes,why=wait_ui(serial,review,tries=10)
+        if nodes is None:return blocked("exact_noneditable_excerpt_not_visible")
+        title_actions=("Add excerpt to question","ADD EXCERPT TO QUESTION","Copy excerpt","COPY EXCERPT",
+                       "Import to knowledge workspace","IMPORT TO KNOWLEDGE WORKSPACE")
+        if any(only_control(nodes,a) or own_text(nodes,a) for a in title_actions):
+            return blocked("unexpected_mutating_action")
+        pass_step("exact synthetic text appears as a non-editable local preview with no insert or copy action")
+        control=only_control(nodes,"Close") or only_control(nodes,"CLOSE")
+        if control is None:return blocked("preview_close_not_visible")
+        tap(serial,control)
+        stage="draft_restoration"
+        after,why=wait_ui(serial,lambda ns:composer(ns,DRAFT_QA) is not None)
+        if after is None:return blocked("same_original_draft_not_observed")
+        pass_step("closing the preview preserves the exact original unsent draft")
+        result.update(status="PASS",scope="Normal local TXT preview only, not model-backed analysis, formats, or export.")
+        return result,after
+    except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError) as exc:
+        return blocked(type(exc).__name__)
+
+def chat_attachment_gate(serial,out):
     result={"chat":{"status":"PARTIAL","steps":[]},"attachment":{"status":"NOT_RUN","steps":[]}}
     chat=result["chat"]; attachment=result["attachment"]
     stage="open_existing_local_home"
@@ -382,27 +439,10 @@ def chat_attachment_gate(serial):
         if typed is None:
             chat.update(failure_stage=stage,reason=reason);return result
         chat["steps"].append({"case":"typed into ordinary local composer","status":"PASS"})
-        stage="without_model_attachment_gate"
-        send_screen=typed
-        point=only_control(typed,"Attach file")
-        if point is None:
-            attachment.update(failure_stage=stage,reason="exact_attach_control_not_visible")
-        else:
-            tap(serial,point)
-            # A no-model phone may show a transient platform toast that is not exposed
-            # by UiAutomator; keep that separate from the observed draft/picker fence.
-            after,reason=wait_ui(serial,lambda ns:composer(ns,DRAFT_QA) is not None or
-                                  any(node.get("package") in DOC_UI for node in ns),tries=3)
-            if after is None:
-                attachment.update(failure_stage=stage,reason=reason)
-            elif any(node.get("package") in DOC_UI for node in after) or own_text(after,"Attach file"):
-                attachment.update(failure_stage=stage,reason="unexpected_picker_or_dialog")
-            elif composer(after,DRAFT_QA) is not None:
-                send_screen=after
-                attachment.update(status="PARTIAL",steps=[{
-                    "case":"without model, attachment action left draft intact and no local picker appeared",
-                    "status":"PASS","toast_verified":own_text(after,"Install a model from the Models page first.")
-                }], positive_local_file_flow="NOT_RUN")
+        result["attachment"],send_screen=model_free_preview_seed(serial,out,typed)
+        if send_screen is None:
+            chat.update(reason="attachment flow did not return to actual normal compose; skipped further taps")
+            return result
         stage="send_without_model"
         point=only_control(send_screen,"Send")
         if point is None:
@@ -1028,7 +1068,7 @@ def execute(t, apk_dir, out):
         if len(devices)==1 and re.fullmatch(r"emulator-[0-9]+",devices[0]):
             functional=functional_seed(devices[0])
             if len(functional["steps"]) >= 3 and functional["steps"][-1]["case"] == "actual tap opens settings and exposes a settings heading":
-                chat_doc=chat_attachment_gate(devices[0])
+                chat_doc=chat_attachment_gate(devices[0],out)
                 engine_settings=settings_engine_seed(devices[0])
                 if engine_settings.get("inventory",{}).get("available") is True:
                     model_docs=model_document_seed(devices[0],out)

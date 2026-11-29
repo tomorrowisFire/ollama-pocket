@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "commit": "939595a299d9a4d7f64275ae31372d5deaa61e86",
-  "apk_sha256": "3826bac35f46b2243f8821ab3aad6bf3f1b14ed4d56b645fbdce2d57be5067df",
-  "run_id": 46283188522,
-  "artifact_id": 15319575578,
+  "commit": "0273c98755147dcd0cb983cc0970ec1ad8219901",
+  "apk_sha256": "5c0fd2063f2a0a83b6c057a7dfc069e5534b1bfcca5e8aad6fbce0bd73c442d2",
+  "run_id": 46286468493,
+  "artifact_id": 15320501355,
   "artifact_name": "AI-in-Pocket-Cooperative-RPC-APK",
   "apk_name": "OnHand-AI-v0.12.0-Cooperative-ARM64.apk",
   "api": 35,
   "emulator_abi": "x86_64",
-  "scope": "Exact isolated r041 adjacent-runtime candidate only; verify offline installed and extracted hashes, actual loopback, and scoped evidence; no physical-device or release claim."
+  "scope": "Exact isolated r042 preview-only candidate; confirm Models and file picker in fresh offline emulator; no physical or release claim."
 }
