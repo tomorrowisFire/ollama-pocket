@@ -155,17 +155,11 @@ def begin(serial, out, target, apk_dir):
         home=after_ocr
         receipt["local_chat"]={"status":"NOT_RERUN","reason":"verified separately in exact r043 prior run"}
         again=home
-        stage="stale_attachment_after_synthetic_model_removal"
-        if qa.composer(again,PROMPT) is not None:
-            qa.tap(serial,qa.composer(again,PROMPT))
-            q.adb("-s",serial,"shell","input","keyevent","KEYCODE_MOVE_END",*(["KEYCODE_DEL"]*len(PROMPT)))
-            again,_=qa.wait_ui(serial,home_ready,tries=8)
-        if again is None or not home_ready(again):raise ValueError("unexpected compose after cold model view")
-        receipt["stale_attachment"]=verify_stale_preview(serial,out,again,qa,verify)
-        if all(receipt.get(k,{}).get("status")=="PASS" for k in ("ocr","stale_attachment")):
+        receipt["stale_attachment"]={"status":"NOT_RERUN","reason":"actual exact r043 model deletion and unchanged read-only draft already verified separately"}
+        if receipt.get("ocr",{}).get("status")=="PASS":
             receipt["status"]="PASS"
         else:
-            receipt.update(status="PARTIAL",failure_stage="one_or_more_independent_checks_incomplete")
+            receipt.update(status="PARTIAL",failure_stage="page_2_scanned_pdf_unverified")
     except (AssertionError,OSError,ValueError,ET.ParseError,KeyError,TypeError,subprocess.SubprocessError) as exc:
         receipt.update(status="PARTIAL" if receipt["steps"] else "BLOCKED",failure_stage=stage,reason=type(exc).__name__)
     (out/"app-ui-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")

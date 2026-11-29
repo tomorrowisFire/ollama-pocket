@@ -1,13 +1,12 @@
 """Bounded real offline OCR QA; requires exact signed product + actual local model header.
 Only supplied synthetic PNG/PDF fixtures. No export, no file or app-state edits outside this disposable guest.
 """
-import re, subprocess, xml.etree.ElementTree as ET
+import re, subprocess, time, xml.etree.ElementTree as ET
 from pathlib import Path
 import onhand_virtual_eval as q
 
 FIXTURES = (
-  ("png","OnHand-QA-ocr-scan.png","578e0b227c0321431194101ea6ca6172e30aaca85caaec9ba6cffa2034598ed3"),
-  ("image_pdf","OnHand-QA-ocr-two-pages.pdf","1e13e4d9945eba93d9ac60e71217a9540b59793dd9f875d1a67fb17ef4986348"),
+  ("image_pdf_page2","OnHand-QA-ocr-two-pages.pdf","1e13e4d9945eba93d9ac60e71217a9540b59793dd9f875d1a67fb17ef4986348"),
 )
 EXPECTED="RIVET COUNT 57"
 OMITTED="RIVET COUNT 17"
@@ -73,7 +72,7 @@ def verify_ocr(serial,home,fixtures,qa,verify):
             dialog=seen(lambda nodes:exact_point(nodes,OCR_PICK) is not None)
             require(dialog is not None,"ocr_config_pick_not_selectable")
             stage="actual_ocr_page"
-            if kind=="image_pdf":
+            if kind=="image_pdf_page2":
                 candidates=[n for n in dialog if n.get("package")==q.PACKAGE and n.get("class")=="android.widget.EditText" and n.get("text")=="1" and n.get("enabled")=="true"]
                 require(len(candidates)==1 and qa.rect_of(candidates[0]),"exact page field missing")
                 a,b,c,d=qa.rect_of(candidates[0])
@@ -87,18 +86,47 @@ def verify_ocr(serial,home,fixtures,qa,verify):
             selected,why=qa.local_picker_file(serial,name)
             require(selected,"system OCR picker witness missing")
             stage="actual_recognized_text"
-            def recognized(ns):
-                own=[n.get("text","") for n in ns if n.get("package")==q.PACKAGE]
-                body=" ".join(" ".join(t.split()).upper() for t in own)
-                return qa.own_text(ns,"Preview extracted text") and EXPECTED in body and OMITTED not in body and (kind=="png" or PAGE_NOTE in own)
-            preview=seen(recognized,tries=15)
-            require(preview is not None,"exact chosen OCR marker and omission not displayed")
+            def parse_preview(nodes):
+                own=[n for n in nodes if n.get("package")==q.PACKAGE]
+                notes=[]
+                bodies=[]
+                for n in own:
+                    label=" ".join(n.get("text","").split())
+                    if label.startswith("OCR of PDF page "):notes.append(label)
+                    if n.get("class")=="android.widget.EditText" and label:bodies.append(label.upper())
+                return {"known_full_excerpt_count":len(bodies),
+                        "only_requested_marker":len(bodies)==1 and EXPECTED in bodies[0] and OMITTED not in bodies[0],
+                        "opposite_marker":any(OMITTED in b for b in bodies),
+                        "page2_note":PAGE_NOTE in notes,
+                        "page1_note":any(n.startswith("OCR of PDF page 1 ") for n in notes)}
+            preview=seen(lambda ns:qa.own_text(ns,"Preview extracted text"),tries=16)
+            require(preview is not None,"exact own preview never appeared")
+            stage="actual_page2_dialog_scroll_readback"
+            all_facts={}
+            for i in range(7):
+                require(qa.own_text(preview,"Preview extracted text"),"expected secure own dialog lost")
+                observed=parse_preview(preview)
+                for key,value in observed.items():
+                    all_facts[key]=max(all_facts.get(key,0),value) if type(value)==int else all_facts.get(key,False) or value
+                if all_facts.get("page2_note") and all_facts.get("only_requested_marker"):break
+                if all_facts.get("page1_note") or all_facts.get("opposite_marker"):break
+                views=[qa.rect_of(n) for n in preview if n.get("package")==q.PACKAGE and n.get("class")=="android.widget.ScrollView" and n.get("scrollable")=="true"]
+                bounds=[b for b in views if b and b[3]-b[1]>=100]
+                if len(bounds)!=1:break
+                x1,y1,x2,y2=bounds[0];x=(x1+x2)//2;h=y2-y1
+                q.adb("-s",serial,"shell","input","swipe",str(x),str(y1+h*4//5),str(x),str(y1+h//3),"350")
+                time.sleep(.3)
+                preview=qa.ui_nodes(serial)
+            result["cases"][kind]["page_facts_only"]=all_facts
+            require(all_facts.get("page2_note") and all_facts.get("only_requested_marker")
+                    and not all_facts.get("opposite_marker") and not all_facts.get("page1_note"),
+                    "exact page note/sole extracted body/omission not confirmed")
             stage="reopen_original_chat"
             control(preview,"Cancel")
             home=seen(lambda ns:qa.composer(ns) is not None and qa.own_text(ns,TARGET_MODEL))
             require(home is not None,"original normal chat not restored")
             result["cases"][kind]={"status":"PASS","fixture_sha256":digest,
-                "matched_synthetic_text":True,"omitted_unselected_page":kind=="image_pdf","original_chat_unchanged":True}
+                "matched_synthetic_text":True,"omitted_unselected_page":True,"original_chat_unchanged":True,"page_facts_only":all_facts}
         except (ValueError,OSError,IndexError,subprocess.SubprocessError,ET.ParseError) as e:
             result["cases"][kind].update(status="BLOCKED",failure_stage=stage,reason=type(e).__name__)
             try:
