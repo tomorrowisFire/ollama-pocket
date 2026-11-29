@@ -13,6 +13,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import onhand_virtual_eval as q
@@ -363,7 +364,44 @@ def composer(nodes, expected=None):
                 candidates.append(((x1+x2)//2,(y1+y2)//2))
     return candidates[0] if len(candidates)==1 else None
 
-def model_free_preview_seed(serial,out,typed):
+PREVIEW_FIXTURES = (
+    ("txt","OnHand-QA-preview-only.txt","Offline read-only preview. Rivet count is 23. Synthetic test only."),
+    ("docx","OnHand-QA-preview-office.docx","Office sample. Washer count is 41. Synthetic test only."),
+    ("pdf","OnHand-QA-preview-pdf.pdf","PDF sample. Fixture count is 57. Synthetic test only."),
+)
+
+def build_preview_fixture(path,kind,sample):
+    """Small, synthetic parser inputs with no links, external parts, or personal data."""
+    if kind=="txt":
+        with path.open("x",encoding="ascii") as f:f.write(sample+"\n")
+        return
+    if kind=="docx":
+        manifest='<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+        rel='<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+        document=ET.Element("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}document")
+        body=ET.SubElement(document,"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}body")
+        para=ET.SubElement(body,"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p")
+        span=ET.SubElement(para,"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r")
+        ET.SubElement(span,"{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t").text=sample
+        with zipfile.ZipFile(path,"x",zipfile.ZIP_DEFLATED) as z:
+            for name,data in (("[Content_Types].xml",manifest),("_rels/.rels",rel),("word/document.xml",ET.tostring(document,encoding="utf-8"))):
+                z.writestr(zipfile.ZipInfo(name,date_time=(2026,11,29,0,0,0)),data)
+        return
+    if kind!="pdf" or not re.fullmatch(r"[A-Za-z0-9 .]+",sample):raise ValueError("unexpected synthetic fixture format")
+    stream=f"BT /F1 14 Tf 72 725 Td ({sample}) Tj ET\n".encode("ascii")
+    objects=[b"<< /Type /Catalog /Pages 2 0 R >>",b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+             f"<< /Length {len(stream)} >>\nstream\n".encode()+stream+b"endstream"]
+    content=bytearray(b"%PDF-1.4\n");offsets=[]
+    for i,o in enumerate(objects,1):
+        offsets.append(len(content));content.extend(f"{i} 0 obj\n".encode()+o+b"\nendobj\n")
+    xref=len(content);content.extend(f"xref\n0 {len(offsets)+1}\n0000000000 65535 f \n".encode())
+    for offset in offsets:content.extend(f"{offset:010d} 00000 n \n".encode())
+    content.extend(f"trailer\n<< /Size {len(offsets)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    with path.open("xb") as f:f.write(content)
+
+def model_free_preview_seed(serial,out,typed,fixture):
     """Check an actual file preview, not inference, and never modify the tested app draft."""
     result={"status":"BLOCKED","steps":[]}
     stage="synthetic_fixture"
@@ -376,11 +414,10 @@ def model_free_preview_seed(serial,out,typed):
             q.adb("-s",serial,"shell","settings","get","global",k)!=v
             for k,v in (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
             return blocked("offline_guard")
-        filename="OnHand-QA-preview-only.txt"
-        sample="Offline read-only preview. Rivet count is 23. Synthetic test only."
+        kind,filename,sample=fixture
         path=out/filename
         remote="/sdcard/Download/"+filename
-        with path.open("x",encoding="utf-8") as f:f.write(sample+"\n")
+        build_preview_fixture(path,kind,sample)
         q.adb("-s",serial,"push",str(path),remote)
         if q.adb("-s",serial,"shell","sha256sum",remote).split()[0:1]!=[q.sha256(path)]:
             return blocked("guest_fixture_hash")
@@ -415,7 +452,7 @@ def model_free_preview_seed(serial,out,typed):
         after,why=wait_ui(serial,lambda ns:composer(ns,DRAFT_QA) is not None)
         if after is None:return blocked("same_original_draft_not_observed")
         pass_step("closing the preview preserves the exact original unsent draft")
-        result.update(status="PASS",scope="Normal local TXT preview only, not model-backed analysis, formats, or export.")
+        result.update(status="PASS",scope="Normal local read-only "+kind+" preview, not model-backed analysis or export.",fixture_sha256=q.sha256(path))
         return result,after
     except (OSError,ValueError,subprocess.SubprocessError,ET.ParseError) as exc:
         return blocked(type(exc).__name__)
@@ -439,7 +476,15 @@ def chat_attachment_gate(serial,out):
         if typed is None:
             chat.update(failure_stage=stage,reason=reason);return result
         chat["steps"].append({"case":"typed into ordinary local composer","status":"PASS"})
-        result["attachment"],send_screen=model_free_preview_seed(serial,out,typed)
+        send_screen=typed
+        outcomes={}
+        for fixture in PREVIEW_FIXTURES:
+            if send_screen is None:
+                outcomes[fixture[0]]={"status":"NOT_RUN","reason":"earlier flow did not restore proven compose"}
+                continue
+            outcomes[fixture[0]],send_screen=model_free_preview_seed(serial,out,send_screen,fixture)
+        result["attachment"]={"status":"PASS" if all(r["status"]=="PASS" for r in outcomes.values()) else "PARTIAL",
+            "formats":outcomes,"scope":"Model-free local preview across only the witnessed fixtures; no OCR, inference or export."}
         if send_screen is None:
             chat.update(reason="attachment flow did not return to actual normal compose; skipped further taps")
             return result
