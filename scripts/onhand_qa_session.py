@@ -556,24 +556,27 @@ def loader_reason(line):
         return {"kind":"loader_unclassified"}
     return None
 
+def app_native_dir(serial):
+    report=q.adb("-s",serial,"shell","dumpsys","package",q.PACKAGE,timeout=8)
+    candidates=set(re.findall(r'(?m)^\s*(?:nativeLibraryDir|legacyNativeLibraryDir)=(/data/app/[-~=_A-Za-z0-9/.]+)\s*$',report))
+    safe_dirs=set()
+    for base in candidates:
+        if ".." in base.split("/") or not any(seg.startswith(q.PACKAGE+"-") for seg in base.split("/")):
+            continue
+        if base.endswith("/lib"):
+            base+="/arm64"
+        if base.endswith("/lib/arm64"):
+            safe_dirs.add(base)
+    return safe_dirs.pop() if len(safe_dirs)==1 else None
+
 def installed_native_inventory(serial):
     """Check only expected binary names in the exact installed disposable app's extracted directory."""
     if not re.fullmatch(r"emulator-[0-9]+",serial):
         return {"state":"not_an_emulator"}
     try:
-        report=q.adb("-s",serial,"shell","dumpsys","package",q.PACKAGE,timeout=8)
-        candidates=set(re.findall(r'(?m)^\s*(?:nativeLibraryDir|legacyNativeLibraryDir)=(/data/app/[-~=_A-Za-z0-9/.]+)\s*$',report))
-        safe_dirs=set()
-        for base in candidates:
-            if ".." in base.split("/") or not any(seg.startswith(q.PACKAGE+"-") for seg in base.split("/")):
-                continue
-            if base.endswith("/lib"):
-                base+="/arm64"
-            if base.endswith("/lib/arm64"):
-                safe_dirs.add(base)
-        if len(safe_dirs)!=1:
+        base=app_native_dir(serial)
+        if base is None:
             return {"state":"unknown_or_ambiguous_native_dir"}
-        base=safe_dirs.pop()
         verdict={}
         for name in ("libollama.so","libllama-server.so","libc++_shared.so"):
             try:
@@ -585,6 +588,107 @@ def installed_native_inventory(serial):
         return {"state":"checked","files":verdict}
     except (OSError,subprocess.SubprocessError):
         return {"state":"probe_unavailable"}
+
+_CRASH_NATIVE_NAMES=frozenset(("libollama.so","libllama-server.so"))
+
+def bounded_tombstones(lines, base):
+    """Report only own exact native or app process crash blocks, never logs, paths, PCs or addresses."""
+    blocks=[]
+    active=[]
+    for line in lines.splitlines()[-300:]:
+        if re.search(r"\*\*\* \*\*\* \*\*\*",line):
+            if active:blocks.append(active)
+            active=[]
+        if len(active)<250:active.append(line)
+    if active:blocks.append(active)
+    found=[]
+    for block in blocks[-12:]:
+        record="\n".join(block)
+        identity=re.search(r"(?:Cmdline:\s*|>>>\s*)([^\s<>{}]{1,240})(?:\s|$)",record)
+        if not identity:
+            continue
+        name=identity[1]
+        engine=name[len(base)+1:] if name.startswith(base+"/") else ""
+        if engine in _CRASH_NATIVE_NAMES:
+            role=engine
+        elif name==q.PACKAGE:
+            role="app_main"
+        else:
+            continue
+        signal=re.search(r"\bsignal [1-9][0-9]? \((SIGSEGV|SIGABRT|SIGILL|SIGBUS|SIGTRAP)\)",record)
+        if not signal:
+            continue
+        codes=re.findall(r"\b(SEGV_MAPERR|SEGV_ACCERR|BUS_ADRERR|ILL_ILLOPC|SI_TKILL)\b",record)
+        layers=[]
+        for l in block:
+            if not re.search(r"#\d{2}\s+pc\s",l):
+                continue
+            if re.search(r"/lib(?:ndk_translation|houdini)[-_A-Za-z0-9]*\.so\b",l):
+                key="native_bridge"
+            elif re.search(r"/(?:linker64|linker)\b",l):
+                key="android_loader"
+            elif "/libc++_shared.so" in l:
+                key="cxx_runtime"
+            elif base+"/libollama.so" in l:
+                key="ollama"
+            elif base+"/libllama-server.so" in l:
+                key="llama_runner"
+            elif re.search(r"/libc\.so\b",l):
+                key="libc"
+            else:
+                key="other"
+            if key not in layers:layers.append(key)
+        row={"process":role,"signal":signal[1],"codes":sorted(set(codes)),"stack_layers":layers[:8]}
+        if row not in found:found.append(row)
+    return found[-6:]
+
+def isolated_native_launch_receipt(serial,installed):
+    """Use only confirmed exact binaries, no credentials, elevated privileges or preserved userdata."""
+    try:
+        if not re.fullmatch(r"emulator-[0-9]+",serial):
+            return {"status":"BLOCKED"}
+        def guest(*argv):
+            return q.adb("-s",serial,"shell",*argv,timeout=10)
+        if guest("getprop","ro.kernel.qemu")!="1" or any(
+                guest("settings","get","global",k)!=v for k,v in
+                (("airplane_mode_on","1"),("wifi_on","0"),("mobile_data","0"))):
+            return {"status":"BLOCKED","reason":"emulator_or_offline_not_proven"}
+        base=app_native_dir(serial)
+        exact={
+          "libollama.so":"6199f0daa43b6a6f4ae6a1a7d23c6a9e48029a90dfafff5c900281431ae15ad0",
+          "libllama-server.so":"117d58d544562d8fd123945813d56dc995ac68317ea12fba1b1656ecf8599405",
+          "libc++_shared.so":"f9992c4ba6b7c5a716e3a202fceb1ce029d6a2b0605838ac6b3219f489dd7970"
+        }
+        if base is None or any(installed.get("files",{}).get(name,{}).get("sha256")!=sha for name,sha in exact.items()):
+            return {"status":"BLOCKED","reason":"extracted_runtime_identity_unproven"}
+        def crashes():
+            try:
+                raw=q.adb("-s",serial,"logcat","-b","crash","-d","-t","300",timeout=8)
+                return bounded_tombstones(raw,base)
+            except (OSError,subprocess.SubprocessError,UnicodeError):
+                return []
+        initial=crashes()
+        bridge=guest("getprop","ro.dalvik.vm.native.bridge")
+        supported=bridge if bridge in ("0","libndk_translation.so","libhoudini.so") else "other_or_unknown"
+        values={"status":"OBSERVED","native_bridge_config":supported,"actual_ui_start_crashes":initial,"version_checks":{}}
+        for name in ("libollama.so","libllama-server.so"):
+            try:
+                raw=subprocess.run(["adb","-s",serial,"shell","run-as",q.PACKAGE,"env",
+                    "LD_LIBRARY_PATH="+base,base+"/"+name,"--version"],
+                    capture_output=True,text=True,errors="replace",timeout=15)
+                vals={"exit":raw.returncode,"version_pattern_seen":bool(re.search(
+                      r"(ollama version|llama[^\n]{0,25}version|\bversion:\s*[0-9])",
+                      raw.stdout+"\n"+raw.stderr,re.I))}
+                if raw.returncode in (139,-11):vals["termination"]="likely_SIGSEGV"
+                if raw.returncode in (134,-6):vals["termination"]="likely_SIGABRT"
+                values["version_checks"][name]=vals
+            except subprocess.TimeoutExpired:
+                values["version_checks"][name]={"status":"TIMED_OUT"}
+        values["post_version_crashes"]=crashes()
+        values["scope"]="Independent exact version-only child probes; only crash classes, not device cause."
+        return values
+    except (OSError,ValueError,subprocess.SubprocessError,UnicodeError) as exc:
+        return {"status":"PARTIAL","reason":type(exc).__name__}
 
 def engine_log_categories(lines):
     # Accept allowlisted summary categories only, not raw application or process log bytes.
@@ -859,6 +963,8 @@ def settings_engine_seed(serial):
         result["app_service"]=model_diag(serial)
         result["logcat"]=native_engine_receipt(serial)
         result["installed_native_inventory"]=installed_native_inventory(serial)
+        if tags is None and any(c in result["logcat"].get("exit_codes",[]) for c in (134,139)):
+            result["bounded_app_child_diagnostics"]=isolated_native_launch_receipt(serial,result["installed_native_inventory"])
         if tags is not None:
             result["steps"].append({"case":"actually obtained live app-daemon inventory","status":"PASS"})
             tap_state,why=wait_ui(serial,lambda ns:only_control(ns,APP_HOME) is not None)
