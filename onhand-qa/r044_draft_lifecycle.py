@@ -60,7 +60,7 @@ def current_display(text, key):
 
 
 def scenario(serial, out, smoke):
-    result = {"status":"BLOCKED", "checks":[], "scope":"Exact signed Android offline; large text with typed draft and navigation. No TalkBack or full UX score."}
+    result = {"status":"BLOCKED", "checks":[], "scope":"Exact signed Android offline; large text with typed draft and navigation. Includes additional width/height overrides, not sensor rotation, split-screen, TalkBack or full UX score."}
     stage = "identity"
     changed = False
     original = None
@@ -139,6 +139,8 @@ def scenario(serial, out, smoke):
         except (OSError,ValueError,subprocess.SubprocessError):
             result["screenshot_status"]="not_captured"
         stage = "fixed_600dp_while_large_text"
+        pid_before=shell("pidof",q.PACKAGE)
+        need(re.fullmatch(r"[1-9]\d{0,6}",pid_before) is not None,"unambiguous prior own process required")
         shell("wm","size","600x900")
         actual_size=current_display(shell("wm","size"),"size")
         dpi=current_display(shell("wm","density"),"density")
@@ -148,6 +150,8 @@ def scenario(serial, out, smoke):
         result["guest_profiles"].append("600dp@160dpi")
         stage = "fixed_600dp_observe_same_draft_and_controls"
         nodes,why=qa.wait_ui(serial,lambda ns:real_visible_controls(ns,DRAFT),tries=12)
+        same=shell("pidof",q.PACKAGE)==pid_before
+        result["resize_stayed_in_original_process"]=same
         if nodes is None:
             try:
                 visible=qa.ui_nodes(serial)
@@ -171,9 +175,38 @@ def scenario(serial, out, smoke):
         except (OSError,ValueError,subprocess.SubprocessError):
             result["wide_screenshot_status"]="not_captured"
         result["checks"].append("same actual draft and named controls visible at 600dp with 126% configured")
+        result["expanded_viewport_cases"]=[]
+        for label, size in (("portrait-720","720x1080"),("portrait-840","840x1180"),
+                            ("portrait-1024","1024x1366"),("landscape-shaped-1024","1024x600"),
+                            ("returned-phone-360","360x720")):
+            stage=label
+            shell("wm","size",size)
+            need(current_display(shell("wm","size"),"size")==size and
+                 current_display(shell("wm","density"),"density")=="160" and
+                 scaled(shell("settings","get","system","font_scale"),SCALE),
+                 "viewport_override_exact_profile_not_applied")
+            nodes,_=qa.wait_ui(serial,lambda ns:real_visible_controls(ns,DRAFT),tries=12)
+            case={"profile":label,"guest_size":size,"configured_font_126":True,
+                  "exact_unsent_draft_and_named_controls":nodes is not None,
+                  "same_app_process":shell("pidof",q.PACKAGE)==pid_before}
+            result["expanded_viewport_cases"].append(case)
+            if nodes is None:
+                try:
+                    vis=qa.ui_nodes(serial)
+                    case["verified_normal_home"]=qa.own_text(vis,"Normal chat")
+                    case["actual_empty_composer"]=qa.composer(vis) is not None
+                    if case["verified_normal_home"]:
+                        path=Path(out)/"large-text-wide.png"
+                        qa.bounded_screen(serial,path)
+                        if path.is_file():result["wide_screenshot"]=qa.evidence(path,Path(out))
+                except (ValueError,OSError,ET.ParseError,subprocess.SubprocessError):pass
+                raise ValueError("viewport_same_draft_or_control_not_observed")
+        result["checks"].append("same synthetic draft and named controls present through five further exact viewport profiles")
         stage = "force_stop_does_not_persist_model_free_draft"
+        pid_after_resize=shell("pidof",q.PACKAGE)
         shell("am","force-stop",q.PACKAGE)
         need(q.launch_explicit(serial).get("status")=="PASS","cold signed app launch failed")
+        result["fresh_process_after_stop"]=shell("pidof",q.PACKAGE)!=pid_after_resize
         cold=wait(lambda ns:qa.composer(ns) is not None and real_visible_controls(ns) is not None,
                   "cold setup did not reopen a fresh unnamed model-free composer")
         need(qa.composer(cold,DRAFT) is None,"model-free text unexpectedly carried beyond process lifespan")
@@ -182,7 +215,8 @@ def scenario(serial, out, smoke):
         result["status"]="PASS"
     except (ValueError, OSError, subprocess.SubprocessError, ET.ParseError) as exc:
         # Only release fixed classifier labels from this controlled guest.
-        known={"fixed_display_profile_not_applied","same_draft_or_control_not_observed"}
+        known={"fixed_display_profile_not_applied","same_draft_or_control_not_observed",
+               "viewport_override_exact_profile_not_applied","viewport_same_draft_or_control_not_observed"}
         result.update(status="PARTIAL" if result["checks"] else "BLOCKED", failure_stage=stage,
             reason=str(exc) if isinstance(exc,ValueError) and str(exc) in known else type(exc).__name__)
     finally:
