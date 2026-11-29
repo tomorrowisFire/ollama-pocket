@@ -199,6 +199,15 @@ def read_completed_transcript(serial, is_current_chat, receipt, phase, expected=
     return None
 
 
+def actual_generating_stop(nodes):
+    # UI atomically disables the composer and header while inference is busy.
+    # Idle layout helpers intentionally reject disabled fields and cannot be used here.
+    if not qa.own_text(nodes,"Normal chat"):return None
+    disabled=[x for x in nodes if x.get("package")==q.PACKAGE and x.get("class")=="android.widget.EditText"
+              and x.get("enabled")=="false" and x.get("text","") in ("","Message…","Message...")]
+    return qa.only_control(nodes,"Stop") if len(disabled)==1 else None
+
+
 def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     def seen(f, reason, tries=9):
         nodes,_=qa.wait_ui(serial,f,tries=tries)
@@ -281,12 +290,12 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
     ns=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt) and qa.only_control(n,"Send"),
             "known stop-test prompt not ready")
     qa.tap(serial,qa.only_control(ns,"Send"))
-    pending,_=qa.wait_ui(serial,lambda n:correct_chat(n) and qa.composer(n) and qa.only_control(n,"Stop"),tries=8)
+    pending,_=qa.wait_ui(serial,lambda n:selected(n) and actual_generating_stop(n),tries=10)
     receipt["followup"]["exact_stop_seen_while_generating"]=pending is not None
     if pending is None:
         receipt["followup"]["stop"]="NOT_OBSERVED"
         raise ValueError("exact active Stop was not observed")
-    qa.tap(serial,qa.only_control(pending,"Stop"))
+    qa.tap(serial,actual_generating_stop(pending))
     recovered=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt)
        and qa.only_control(n,"Stop") is None,"actual stopped draft was not restored",tries=12)
     receipt["followup"]["exact_draft_restored_after_stop"]=True

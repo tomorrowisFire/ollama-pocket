@@ -92,7 +92,17 @@ def read_scene():
         need(all("Override" not in shell("wm",p) for p in ("size","density")),"already_overridden")
         changed_display=True
         shell("wm","size","720x1080");shell("wm","density","160")
-        need("Override size: 720x1080" in shell("wm","size") and "Override density: 160" in shell("wm","density"),"known_cloud_guest_viewport_unavailable")
+        def actual_dimension(key,typ):
+            report=shell("wm",key)
+            o=re.findall(r"^Override "+key+r": "+typ+r"$",report,re.M)
+            b=re.findall(r"^Physical "+key+r": "+typ+r"$",report,re.M)
+            if len(o)==1:return o[0]
+            if not o and len(b)==1:return b[0]
+            return None
+        sz,dpi=actual_dimension("size",r"([0-9]+x[0-9]+)"),actual_dimension("density",r"([0-9]+)")
+        receipt["fixture_verified_size"]=sz
+        receipt["fixture_verified_density"]=dpi
+        need(sz=="720x1080" and dpi=="160","known_cloud_guest_viewport_unavailable")
         receipt["fixture_viewport"]="720x1080@160"
         phase="normal_chat_fixture_draft"
         ns=see(lambda z:qa.own_text(z,"Test advertisement") or home(z),"initial_view")
