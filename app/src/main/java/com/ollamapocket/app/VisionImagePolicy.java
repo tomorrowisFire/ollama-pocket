@@ -118,6 +118,10 @@ final class VisionImagePolicy {
             CRC32 crc=new CRC32();crc.update(b,t,4+n);
             check(cancelled);
             if(crc.getValue()!=u32(b,t+4+n))throw new IOException("PNG checksum");
+            // Unknown critical chunks can change how decoded pixels must be interpreted.
+            // Continue ignoring unknown ancillary metadata, but do not admit these images.
+            if(b[t]>='A'&&b[t]<='Z'&&!type(b,t,"IHDR")&&!type(b,t,"PLTE")&&
+                    !type(b,t,"IDAT")&&!type(b,t,"IEND"))throw new IOException("Unrecognized critical PNG chunk");
             if(chunks==1){
                 if(!type(b,t,"IHDR")||n!=13)throw new IOException("Missing PNG header");
                 if(!validPngHeader(b,t))throw new IOException("Invalid PNG encoding");

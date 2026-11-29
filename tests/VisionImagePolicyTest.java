@@ -67,6 +67,12 @@ public final class VisionImagePolicyTest {
             png(1,1,idat,chunk("fdAT",new byte[4])),png(1,1,idat,chunk("tEXt",new byte[0]),idat),
             png(1,1,chunk("1DAT",new byte[]{1}),idat)})
             fails(IOException.class,()->VisionImagePolicy.inspect(bad));
+        // The preflight should reject a PNG that requires a chunk it cannot interpret,
+        // but accept ignored ancillary metadata and the standard palette chunk.
+        fails(IOException.class,()->VisionImagePolicy.inspect(png(1,1,chunk("ABCD",new byte[0]),idat)));
+        fails(IOException.class,()->VisionImagePolicy.inspect(png(1,1,idat,chunk("ABCD",new byte[0]))));
+        ok(VisionImagePolicy.inspect(png(1,1,chunk("aBCD",new byte[0]),idat)).width==1);
+        ok(VisionImagePolicy.inspect(png(1,1,chunk("PLTE",new byte[]{1,2,3}),idat)).width==1);
         byte[] corrupt=image.clone();corrupt[29]^=1;fails(IOException.class,()->VisionImagePolicy.inspect(corrupt));
         byte[] overflow=image.clone();Arrays.fill(overflow,8,12,(byte)255);fails(IOException.class,()->VisionImagePolicy.inspect(overflow));
         byte[][] many=new byte[4096][];Arrays.fill(many,chunk("tEXt",new byte[0]));fails(IOException.class,()->VisionImagePolicy.inspect(png(1,1,many)));
