@@ -33,8 +33,8 @@ jobs:
         run: |
           set -euo pipefail
           case "$(python -c 'import json;print(json.load(open("qa/docs/onhand-virtual-target.json"))["commit"])')" in
-            939595a299d9a4d7f64275ae31372d5deaa61e86) ;;
-            *) echo "Wrong exact r041 target"; exit 1;;
+            0273c98755147dcd0cb983cc0970ec1ad8219901) ;;
+            *) echo "Wrong exact r042 target"; exit 1;;
           esac
           python qa/scripts/onhand_qa_session.py acquire --target qa/docs/onhand-virtual-target.json --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/onhand-ui-apk"
       - name: Build an Android native x86_64 runtime from the exact source

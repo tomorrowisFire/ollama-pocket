@@ -58,7 +58,43 @@ def begin(serial, out, target, apk_dir):
         if runtime.get("checks",{}).get("installed_apk_sha256")!=target["apk_sha256"]:raise ValueError("exact guest installed hash missing")
         receipt["steps"].append("signed APK installed and launched in verified offline Android")
         stage="actual_local_model_header"
-        home,_=qa.wait_ui(serial,lambda ns:qa.own_text(ns,MODEL) and qa.composer(ns) is not None,tries=12)
+        verify(serial)
+        tags,diagnostic=qa.local_inventory(serial)
+        receipt["post_install_loopback"]={"exact_inventory":tags=={MODEL},"status":diagnostic}
+        if tags!={MODEL}:raise ValueError("verified loopback no longer available after installation")
+        first,why=qa.wait_ui(serial,lambda ns:qa.only_control(ns,"Open chat history and menu") is not None or
+            qa.own_text(ns,"Test advertisement"),tries=8)
+        if first is None:raise ValueError("verified home or known exact test dialog missing")
+        receipt["sample_debug_dialog_closed"]=qa.close_known_startup_dialog(serial,first)
+        def model_header(ns):
+            return any(n.get("package")==q.PACKAGE and
+                (n.get("text")==MODEL or n.get("content-desc","").startswith(MODEL+" · ")) for n in ns)
+        def home_ready(ns):
+            return model_header(ns) and qa.composer(ns) is not None
+        home,why=qa.wait_ui(serial,home_ready,tries=5)
+        if home is None:
+            stage="actual_manual_refresh"
+            before,why=qa.wait_ui(serial,lambda ns:qa.composer(ns) is not None and
+                any(n.get("package")==q.PACKAGE and n.get("content-desc","").startswith("Models · ") for n in ns),tries=5)
+            receipt["discovery_initial"]={"chat_no_model_visible":before is not None,"condition":why}
+            if before is None:raise ValueError("expected local chat view not visible")
+            header=next((qa.rect_of(n) for n in before if n.get("package")==q.PACKAGE and
+                n.get("content-desc","").startswith("Models · ") and n.get("clickable")=="true"),None)
+            if header is None:raise ValueError("exact local model setup action missing")
+            qa.tap(serial,((header[0]+header[2])//2,(header[1]+header[3])//2))
+            models,why=qa.wait_ui(serial,lambda ns:qa.own_text(ns,"Models") and qa.only_control(ns,"Refresh") is not None,tries=7)
+            receipt["models_refresh"]={"exact_control":models is not None,"condition":why}
+            if models is None:raise ValueError("actual Models refresh unavailable")
+            qa.tap(serial,qa.only_control(models,"Refresh"))
+            models,why=qa.wait_ui(serial,lambda ns:any(n.get("package")==q.PACKAGE and
+              (MODEL in n.get("text","") or MODEL in n.get("content-desc","")) for n in ns),tries=6)
+            receipt["models_refresh"]["tag_visible"]=models is not None
+            if models is None:raise ValueError("guest loopback had the tag but app Models did not expose it after refresh")
+            home_link=qa.only_control(models,qa.APP_HOME)
+            if home_link is None:raise ValueError("exact Home action missing")
+            qa.tap(serial,home_link)
+            home,why=qa.wait_ui(serial,home_ready,tries=7)
+            receipt["models_refresh"]["chat_tag"]=home is not None
         if home is None:raise ValueError("same-source synthetic model not shown in actual app")
         receipt["steps"].append("app discovers and selects the sole local synthetic model")
         stage="actual_ui_send"
