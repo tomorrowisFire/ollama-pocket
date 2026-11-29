@@ -73,6 +73,48 @@ public final class ArtifactFileExportTest {
         rejects(()->sample.filename(-1));
         try{sample.writeTo(null);throw new AssertionError("Null output accepted");}catch(IOException expected){n++;}
         try{sample.writeTo(new OutputStream(){public void write(int b)throws IOException{throw new IOException("provider");}});throw new AssertionError("Write failure lost");}catch(IOException expected){n++;}
+        // Chunked provider writes preserve exact bytes even when a UTF-8 sequence spans chunks.
+        String boundary="a".repeat(ArtifactFileExport.WRITE_CHUNK-1)+"😀"+"한".repeat(30000);
+        ArtifactFileExport big=ArtifactFileExport.prepare(ArtifactFileExport.Format.REPORT_TEXT,boundary);
+        ByteArrayOutputStream copied=new ByteArrayOutputStream();
+        int[] writes={0},flushes={0};
+        big.writeTo(new OutputStream(){
+            public void write(int b){throw new AssertionError("Unbounded/single-byte write");}
+            public void write(byte[] b){ok(b.length>0&&b.length<=ArtifactFileExport.WRITE_CHUNK);writes[0]++;copied.write(b,0,b.length);java.util.Arrays.fill(b,(byte)0);}
+            public void flush(){flushes[0]++;}
+        });
+        ok(writes[0]>1&&flushes[0]==1&&copied.toString(StandardCharsets.UTF_8).equals(boundary));
+        copied.reset();big.writeTo(copied);ok(copied.toString(StandardCharsets.UTF_8).equals(boundary));
+        int[] calls={0};
+        try{
+            Thread.currentThread().interrupt();
+            big.writeTo(new OutputStream(){public void write(int b){calls[0]++;}});
+            throw new AssertionError("Pre-interrupted write succeeded");
+        }catch(java.io.InterruptedIOException expected){
+            ok(expected.bytesTransferred==0&&calls[0]==0&&Thread.currentThread().isInterrupted());
+        }finally{Thread.interrupted();}
+        try{
+            big.writeTo(new OutputStream(){
+                public void write(int b){throw new AssertionError();}
+                public void write(byte[] b){calls[0]++;Thread.currentThread().interrupt();}
+                public void flush(){throw new AssertionError("Flush after cancellation");}
+            });
+            throw new AssertionError("Cancelled export succeeded");
+        }catch(java.io.InterruptedIOException expected){
+            ok(calls[0]==1&&expected.bytesTransferred==ArtifactFileExport.WRITE_CHUNK&&Thread.currentThread().isInterrupted());
+        }finally{Thread.interrupted();}
+        try{
+            sample.writeTo(new OutputStream(){
+                public void write(int b){}
+                public void flush(){Thread.currentThread().interrupt();}
+            });
+            throw new AssertionError("Interrupted flush succeeded");
+        }catch(java.io.InterruptedIOException expected){ok(expected.bytesTransferred==1);}
+        finally{Thread.interrupted();}
+        try{
+            sample.writeTo(new OutputStream(){public void write(int b){}public void flush()throws IOException{throw new IOException("flush failed");}});
+            throw new AssertionError("Flush failure lost");
+        }catch(IOException expected){ok("flush failed".equals(expected.getMessage()));}
         System.out.println("PASS: "+n+" exact UTF-8 artifact export assertions");
     }
 }

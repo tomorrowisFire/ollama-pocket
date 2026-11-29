@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 /** Immutable, bounded UTF-8 artifact prepared for a user-selected document destination. */
 final class ArtifactFileExport {
     static final int MAX_CHARS=320000, MAX_BYTES=640000;
-    static final int MAX_REPORT_BYTES=1024*1024;
+    static final int MAX_REPORT_BYTES=1024*1024, WRITE_CHUNK=32768;
     enum Format {
         CODE("code","txt","text/plain"), MARKDOWN("table","md","text/markdown"),
         TABLE_CSV("table","csv","text/csv"), CHART_CSV("chart","csv","text/csv"),
@@ -43,8 +43,25 @@ final class ArtifactFileExport {
     }
     void writeTo(OutputStream output)throws IOException{
         if(output==null)throw new IOException("Missing document destination");
-        // Do not expose the snapshot's backing bytes to a provider implementation.
-        output.write(bytes.clone());output.flush();
+        // Each provider call receives its own bounded copy, never the immutable backing
+        // array. Observe interruption before/after each blocking call; a provider may
+        // already have written a partial destination and cannot be rolled back here.
+        int written=0;
+        checkInterrupted(written);
+        while(written<bytes.length){
+            int end=Math.min(bytes.length,written+WRITE_CHUNK);
+            output.write(java.util.Arrays.copyOfRange(bytes,written,end));
+            written=end;
+            checkInterrupted(written);
+        }
+        output.flush();
+        checkInterrupted(written);
+    }
+    private static void checkInterrupted(int written)throws java.io.InterruptedIOException{
+        if(Thread.currentThread().isInterrupted()){
+            java.io.InterruptedIOException failure=new java.io.InterruptedIOException("Artifact export interrupted");
+            failure.bytesTransferred=written;throw failure;
+        }
     }
     private static final java.util.regex.Pattern SIGNED_DECIMAL=java.util.regex.Pattern.compile("[+-]?[0-9]+(?:\\.[0-9]+)?");
     /** Validate derived cells again at the export boundary. CSV quoting alone is not
