@@ -233,6 +233,13 @@ R041_BLOBS = {
     "scripts/release_audit.py": "922f46a470a72ec896233148edc0a54b84e2ad0d",
 }
 R041_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
+R042_REVISION = "F12-r042-readonly-preview-no-model"
+R042_BASELINE = "939595a299d9a4d7f64275ae31372d5deaa61e86"
+R042_BLOBS = {
+    "app/src/main/java/com/ollamapocket/app/MainActivity.java": "0742dcb481f7440fac816449b7be5826449b3a85",
+    "scripts/test_sidebar_contract.py": "2c675385811777bb36764da90707f6903d1dda96",
+}
+R042_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -303,6 +310,17 @@ def audit_r041(prior, after):
     return failures
 
 
+def audit_r042(prior, after):
+    failures = audit(prior, after, frozenset(R042_BLOBS) | R042_CONTROL_FILES, frozenset())
+    for path, digest in R042_BLOBS.items():
+        if prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", digest):
+            failures.append("r042 local-preview scope blob mismatch: " + path)
+    for path in R042_CONTROL_FILES:
+        if prior.get(path) == after.get(path) or after.get(path, ())[:2] != ("100644", "blob"):
+            failures.append("r042 control missing, unchanged or wrong mode: " + path)
+    return failures
+
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -354,6 +372,22 @@ def main():
             failures.extend(audit_r039(prior39,prior40))
             failures.extend(audit_r040(prior40,prior41))
             failures.extend(audit_r041(prior41,after))
+        elif checkpoint.get("revision") == R042_REVISION:
+            if checkpoint.get("priorCandidate") != R042_BASELINE:
+                print("Source scope: BLOCKED (r042 predecessor identity)")
+                return 1
+            for ancestor, successor in zip((F12_BASELINE,R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE),
+                                           (R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,head)):
+                git("merge-base", "--is-ancestor", ancestor, successor)
+            prior39=read_tree(R039_BASELINE)
+            prior40=read_tree(R040_BASELINE)
+            prior41=read_tree(R041_BASELINE)
+            failures.extend(audit(before,prior39,F12_MODIFIABLE,F12_ADDITIONS))
+            failures.extend(audit_r039(prior39,prior40))
+            failures.extend(audit_r040(prior40,prior41))
+            prior42=read_tree(R042_BASELINE)
+            failures.extend(audit_r041(prior41,prior42))
+            failures.extend(audit_r042(prior42,after))
         else:
             failures.extend(audit(before,after,F12_MODIFIABLE,F12_ADDITIONS))
     else:

@@ -4658,8 +4658,12 @@ public final class MainActivity extends Activity {
     private void pickChatAttachment(){
         if(guestOnly||cloudMode||isUiBusy()||!historyReadable||!ownsLoadedScope()){toast(getString(R.string.busy));return;}
         if(deepMode){chooseDocumentBatch(loadedHistoryScope);return;}
-        if(currentModel.isEmpty()){toast(getString(R.string.need_model));return;}
         final String scope=loadedHistoryScope;
+        // A plain local preview does not need inference or a model-bound draft.
+        if(currentModel.isEmpty()){
+            if(foreground&&activeTab==0)chooseAttachmentRange(scope);
+            return;
+        }
         String[] items=canRemoveLastAttachment()?new String[]{getString(R.string.attachment_select_range),getString(R.string.chat_mode_deep),getString(R.string.attachment_ocr),getString(R.string.integration_vision),getString(R.string.attachment_remove_last)}:
             new String[]{getString(R.string.attachment_select_range),getString(R.string.chat_mode_deep),getString(R.string.attachment_ocr),getString(R.string.integration_vision)};
         AlertDialog chooser=new AlertDialog.Builder(this).setTitle(R.string.attachment_pick).setItems(items,(d,w)->{
@@ -4913,6 +4917,22 @@ public final class MainActivity extends Activity {
             }
         }
         if(preview.partial)margin(text(getString(R.string.attachment_partial),12,MUTED,true),panel,0,6);
+        if (currentModel.isEmpty()){
+            margin(text(getString(R.string.need_model),12,MUTED,false),panel,0,6);
+            TextView readOnly=text(preview.text,14,WHITE,false);
+            readOnly.setTextIsSelectable(false);
+            readOnly.setSaveEnabled(false);
+            readOnly.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            panel.addView(readOnly,lp(-1,-2));
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(R.string.attachment_preview)
+                .setView(scroll).setPositiveButton(R.string.close,null).create();
+            attachmentPreviewDialog=dialog;
+            dialog.setOnDismissListener(d->{if(attachmentPreviewDialog==dialog)attachmentPreviewDialog=null;});
+            if(dialog.getWindow()!=null)dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            dialog.show();
+            WorkbenchWindow.fit(this,dialog);
+            return;
+        }
         margin(text(getString(R.string.attachment_edited_scope),12,MUTED,false),panel,0,6);
         EditText excerpt=edit(getString(R.string.attachment_preview),preview.text,true);
         excerpt.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(AttachmentText.MAX_EXCERPT)});
@@ -4945,7 +4965,7 @@ public final class MainActivity extends Activity {
             WorkbenchWindow.fitCompact(this,copyReview);
         });
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(isUiBusy()||cloudMode||!ownsLoadedScope()||!scope.equals(loadedHistoryScope)||activeTab!=0){
+            if(isUiBusy()||cloudMode||currentModel.isEmpty()||!ownsLoadedScope()||!scope.equals(loadedHistoryScope)||activeTab!=0){
                 dialog.dismiss();toast(getString(R.string.attachment_scope_changed));return;
             }
             try{

@@ -148,3 +148,16 @@ assert "rowItem(heading,close,0,0)" in drawer
 assert "newChatItem.setMinHeight(dp(48))" in drawer
 assert "close.setMinWidth(dp(48))" in drawer
 print('PASS: shared scrollable drawer, plain help, model navigation, dynamic HUD, safe insets')
+# Normal attachment can be previewed locally without a selected model; no new write/share route.
+model_free_entry=src.split("private void pickChatAttachment(){",1)[1].split("String[] items=",1)[0]
+assert "guestOnly||cloudMode||isUiBusy()||!historyReadable||!ownsLoadedScope()" in model_free_entry
+assert model_free_entry.index("if(deepMode){chooseDocumentBatch") < model_free_entry.index("if(currentModel.isEmpty())")
+assert "if(foreground&&activeTab==0)chooseAttachmentRange(scope);" in model_free_entry
+model_free_view=src.split("private void showAttachmentPreview(",1)[1].split("margin(text(getString(R.string.attachment_edited_scope)",1)[0]
+assert "if (currentModel.isEmpty())" in model_free_view and "TextView readOnly=text(preview.text" in model_free_view
+assert "setTextIsSelectable(false)" in model_free_view and "setSaveEnabled(false)" in model_free_view
+assert "IMPORTANT_FOR_AUTOFILL_NO" in model_free_view and "FLAG_SECURE" in model_free_view and "R.string.close" in model_free_view
+assert all(word not in model_free_view for word in ("attachment_insert", "attachment_copy_excerpt", "knowledgeWorkspaceUi", "saveLocalDraft", "sendChat"))
+model_bound_insert=src.split("private void showAttachmentPreview(",1)[1].split("setPositiveButton(R.string.attachment_insert",1)[1]
+assert "isUiBusy()||cloudMode||currentModel.isEmpty()||!ownsLoadedScope()" in model_bound_insert
+assert "if(deepMode||normalAttachmentPresent())" in model_bound_insert
