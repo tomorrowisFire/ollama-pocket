@@ -207,6 +207,17 @@ F12_ADDITIONS = frozenset([
   "docs/on-hands-f12-file-import-ui.md",
   "docs/on-hands-f12-file-import-integration.md"
 ])
+# r039 is one exact development delta, not a general model-catalog exemption.
+R039_REVISION = "F12-r039-q1-integrated-catalog"
+R039_BASELINE = "96e5797a75e5f516495a2dd5bc874ab073a9c8e6"
+R039_BLOBS = {
+    "app/src/main/java/com/ollamapocket/app/MainActivity.java": "9e315b77604683f5eb0920d809b4bce1b4dc00b2",
+    "app/src/main/java/com/ollamapocket/app/ModelListFilter.java": "c24f31bfc49aa08c7a822e43889252dd95a2e6a4",
+    "app/src/main/java/com/ollamapocket/app/ModelVariantCatalog.java": "2ba607afae0049e96311c5c55914686c732e923a",
+    "tests/ModelListFilterTest.java": "458f5d1b58802d8c6a82f509c16193a54422715f",
+    "tests/ModelVariantCatalogTest.java": "a9fe44f8cf56dea9250e2c0bea2614d632a35c3a",
+}
+R039_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -247,6 +258,14 @@ def audit(before, after, modifiable=MODIFIABLE, additions=ADDITIONS):
             failures.append("Unexpected modification or mode: " + path)
     return failures
 
+def audit_r039(prior, after):
+    allowed = frozenset(R039_BLOBS) | R039_CONTROL_FILES
+    failures = audit(prior, after, allowed, frozenset())
+    for path, digest in R039_BLOBS.items():
+        if prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", digest):
+            failures.append("r039 product blob is missing, unexpected or wrong mode: " + path)
+    return failures
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -263,7 +282,17 @@ def main():
     if stage==F12_STAGE:
         git("merge-base", "--is-ancestor", BASELINE, F12_BASELINE)
         failures=audit(read_tree(BASELINE),before)
-        failures.extend(audit(before,after,F12_MODIFIABLE,F12_ADDITIONS))
+        if checkpoint.get("revision") == R039_REVISION:
+            if checkpoint.get("priorCandidate") != R039_BASELINE:
+                print("Source scope: BLOCKED (r039 predecessor identity)")
+                return 1
+            git("merge-base", "--is-ancestor", F12_BASELINE, R039_BASELINE)
+            git("merge-base", "--is-ancestor", R039_BASELINE, head)
+            prior=read_tree(R039_BASELINE)
+            failures.extend(audit(before,prior,F12_MODIFIABLE,F12_ADDITIONS))
+            failures.extend(audit_r039(prior,after))
+        else:
+            failures.extend(audit(before,after,F12_MODIFIABLE,F12_ADDITIONS))
     else:
         failures=audit(before,after)
     for failure in failures:
