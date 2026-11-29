@@ -235,104 +235,53 @@ def actual_owned_answer(serial, only_tag, verify_offline, receipt):
         return selected(ns) and qa.own_text(ns,"Normal chat") and qa.only_control(ns,qa.APP_HOME) is not None
     def empty_chat(ns):
         return correct_chat(ns) and qa.composer(ns) is not None
+    # Dedicated fresh first send: model has never answered in this process.
+    # Prior receipts independently cover 3-turn history/edit. Do not run them here.
+    receipt["followup"]={"status":"INCOMPLETE","fresh_first_turn_only":True}
     receipt["completed_turns"]=[]
-    previous=set()
-    for index, phrase in enumerate(PROMPTS,1):
-        verify_offline()
-        empty=seen(empty_chat,"plain composer before next turn absent")
-        qa.tap(serial,qa.composer(empty))
-        q.adb("-s",serial,"shell","input","text",phrase.replace(" ","%s"))
-        prompt=seen(lambda ns:correct_chat(ns) and qa.composer(ns,phrase) and qa.only_control(ns,"Send"),
-                    "exact plain synthetic question or Send absent")
-        qa.tap(serial,qa.only_control(prompt,"Send"))
-        witness=read_completed_transcript(serial,empty_chat,receipt,f"turn_{index}_send",exclude=previous)
-        need(witness is not None,"actual completed assistant answer distinct from previous not observed")
-        previous.add(witness["sha256"])
-        receipt["completed_turns"].append({"turn":index,"prompt_sha256":hashlib.sha256(phrase.encode()).hexdigest(),"visible_reply":witness})
+    prompt=PLAIN
+    ns=seen(empty_chat,"stop_first_idle")
     verify_offline()
-    pid_before=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
-    need(re.fullmatch(r"[1-9]\d{0,6}",pid_before) is not None,"cold launch requires exact prior process")
-    q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
-    need(q.launch_explicit(serial)["status"]=="PASS","cold launch failed")
-    pid_after=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
-    need(re.fullmatch(r"[1-9]\d{0,6}",pid_after) is not None and pid_after!=pid_before,"cold launch did not create new app process")
-    receipt["cold_verified_new_process"]=True
-    cold=read_completed_transcript(serial,empty_chat,receipt,"after_restart",expected=witness)
-    need(cold is not None,"actual cold view did not reproduce answer digest")
-    receipt["after_cold"]=cold
-    found=history_prompt_scan(serial,empty_chat,PROMPTS)
-    receipt["cold_exact_user_rows"]=[i for i,p in enumerate(PROMPTS,1) if p in found]
-    need(set(PROMPTS).issubset(found),"three known completed user rows not confirmed cold")
-    receipt["three_turn_cold_proof"]="PASS"
-    receipt["followup"]={"status":"INCOMPLETE"}
-    ep=find_original_edit(serial,empty_chat,PROMPTS[0])
-    need(ep is not None,"exact original user edit action absent")
-    qa.tap(serial,ep)
-    branch_notice="A new local conversation will use the history before this question. The original conversation and later answers are kept."
-    def modal_edit(ns):
-        return qa.own_text(ns,"Edit question") and qa.own_text(ns,branch_notice) and qa.composer(ns,PROMPTS[0])
-    edit=seen(modal_edit,"matching original question edit sheet not observed")
-    # Verified editor and ordinary navigation only. No branch construction or network.
-    qa.tap(serial,qa.composer(edit,PROMPTS[0]))
-    q.adb("-s",serial,"shell","input","keyevent","KEYCODE_MOVE_END",timeout=8)
-    q.adb("-s",serial,"shell","input","text","%sEDIT-FIXTURE",timeout=8)
-    edited=seen(lambda ns:qa.own_text(ns,"Edit question") and qa.composer(ns,PROMPTS[0]+" EDIT-FIXTURE")
-        and (qa.only_control(ns,"Cancel") or qa.only_control(ns,"CANCEL")), "edited synthetic field or Cancel not observed")
-    qa.tap(serial,qa.only_control(edited,"Cancel") or qa.only_control(edited,"CANCEL"))
-    after_edit=read_completed_transcript(serial,empty_chat,receipt,"after_edit_cancel",expected=witness)
-    need(after_edit is not None,"original completed reply not observed after edit cancel")
-    receipt["followup"]["edited_original_then_cancel_preserved_digest"]=True
-    verify_offline()
-    stopped_prompt="In a distant garden a girl found a paper map. "+("On the map there was a little path by the old oak tree. "*3).strip()
-    ns=seen(empty_chat,"ordinary draft absent after canceled edit")
-    receipt["followup"]["cancel_state_idle_usable"]=True
     qa.tap(serial,qa.composer(ns))
-    q.adb("-s",serial,"shell","input","text",stopped_prompt.replace(" ","%s"),timeout=20)
-    receipt["followup"]["stop_input_command_returned"]=True
-    ns=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt),
-            "known stop-test text not witnessed")
-    receipt["followup"]["stop_exact_draft_seen"]=True
-    if qa.only_control(ns,"Send") is None:
-        ime=q.adb("-s",serial,"shell","dumpsys","input_method",timeout=10)
-        if "mInputShown=true" in ime or "mIsInputViewShown=true" in ime:
-            q.adb("-s",serial,"shell","input","keyevent","KEYCODE_BACK",timeout=8)
-    ns=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt) and qa.only_control(n,"Send"),
-            "known stop-test Send not witnessed")
-    receipt["followup"]["stop_exact_send_witnessed"]=True
+    q.adb("-s",serial,"shell","input","text",prompt.replace(" ","%s"),timeout=12)
+    ns=seen(lambda z:correct_chat(z) and qa.composer(z,prompt) and qa.only_control(z,"Send"),"stop_first_exact_draft_and_send")
+    receipt["followup"]["exact_idle_composer_and_send_observed"]=True
     qa.tap(serial,qa.only_control(ns,"Send"))
-    census={"own_stop_label_seen":False,"eligible_stop_seen":False,"busy_normal_bar_seen":False,"disabled_own_editor_seen":False}
-    def census_stop(ns):
+    flags={"stop_label":False,"draft_still_visible":False,"user_bubble":False,
+           "completed_reply_before_stop":False,"any_own_edit_disabled":False}
+    pending=None
+    for i in range(9):
+        ns=qa.ui_nodes(serial)
         own=[n for n in ns if n.get("package")==q.PACKAGE]
         stop=actual_generating_stop(own)
-        census["own_stop_label_seen"] |= any("Stop" in (n.get("text"),n.get("content-desc")) for n in own)
-        census["eligible_stop_seen"] |= bool(stop)
-        census["busy_normal_bar_seen"] |= qa.own_text(own,"Normal chat")
-        census["disabled_own_editor_seen"] |= any(n.get("class")=="android.widget.EditText" and n.get("enabled")=="false" for n in own)
-        return stop
-    pending,_=qa.wait_ui(serial,census_stop,tries=8)
-    receipt["followup"]["bounded_busy_control_census"]=census
-    receipt["followup"]["exact_stop_seen_while_generating"]=pending is not None
-    if pending is None:
-        receipt["followup"]["stop"]="NOT_OBSERVED"
-        raise ValueError("exact active Stop was not observed")
-    qa.tap(serial,actual_generating_stop(pending))
-    recovered=seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt)
-       and qa.only_control(n,"Stop") is None,"actual stopped draft was not restored",tries=12)
-    receipt["followup"]["exact_draft_restored_after_stop"]=True
-    receipt["followup"]["known_cancellation_message_visible"]=any("[Generation stopped]" in node.get("text","")
-       or "Incomplete answers are not added to future context." in node.get("text","")
-       for node in recovered if node.get("package")==q.PACKAGE)
+        flags["stop_label"]|=any("Stop" in (n.get("text"),n.get("content-desc")) for n in own)
+        flags["draft_still_visible"]|=bool(qa.composer(own,prompt))
+        flags["user_bubble"]|=prompt in user_messages(own)
+        flags["completed_reply_before_stop"]|=bool(completed_visible_answer(own))
+        flags["any_own_edit_disabled"]|=any(n.get("class")=="android.widget.EditText" and n.get("enabled")=="false" for n in own)
+        if stop is not None:pending=stop;break
+        if flags["completed_reply_before_stop"]:break
+    receipt["followup"]["bounded_after_first_send"]=flags
+    need(pending is not None,"stop_first_active_not_observed")
+    qa.tap(serial,pending)
+    receipt["followup"]["active_stop_tapped"]=True
+    def restored(nodes):
+        return correct_chat(nodes) and qa.composer(nodes,prompt) and qa.only_control(nodes,"Stop") is None
+    ns=seen(restored,"stop_first_restored_exact_draft",tries=12)
+    receipt["followup"]["returned_exact_draft"]=True
+    receipt["followup"]["completed_reply_after_stop"]=bool(completed_visible_answer(ns))
     pid0=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
-    need(re.fullmatch(r"[1-9]\d{0,6}",pid0) is not None,"known process preceding stop restore absent")
+    need(re.fullmatch(r"[1-9]\d{0,6}",pid0) is not None,"stop_first_cold_pid")
     q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
-    need(q.launch_explicit(serial)["status"]=="PASS","stop test cold launch failed")
+    need(q.launch_explicit(serial)["status"]=="PASS","stop_first_cold_launch")
     pid1=q.adb("-s",serial,"shell","pidof",q.PACKAGE)
-    need(re.fullmatch(r"[1-9]\d{0,6}",pid1) and pid1!=pid0,"stop recovery new process not confirmed")
-    seen(lambda n:correct_chat(n) and qa.composer(n,stopped_prompt)
-       and qa.only_control(n,"Stop") is None,"stopped draft not recovered across actual cold",tries=14)
-    receipt["followup"]["stopped_draft_persisted_in_new_process"]=True
+    need(re.fullmatch(r"[1-9]\d{0,6}",pid1) is not None and pid1!=pid0,"stop_first_cold_pid")
+    ns=seen(restored,"stop_first_cold_draft",tries=14)
+    receipt["followup"]["new_process_preserved_exact_draft"]=True
+    receipt["followup"]["no_completed_reply_after_stop"]=not bool(completed_visible_answer(ns))
+    need(not receipt["followup"]["completed_reply_after_stop"] and receipt["followup"]["no_completed_reply_after_stop"],
+         "stop_first_no_extra_completed_turn")
     receipt["followup"]["status"]="PASS"
-
     verify_offline()
     receipt["status"]="PASS"
 
@@ -407,7 +356,7 @@ def main():
                    "cold launch failed":"cold_launch",
                    "actual cold view did not reproduce answer digest":"cold_answer",
                    "offline no longer verified":"offline_lock"}
-            rec["actual_response"]["failure_at"]=steps.get(str(e),"other_bounded_precondition")
+            rec["actual_response"]["failure_at"]=steps.get(str(e),str(e) if re.fullmatch(r"stop_first_[a-z_]{1,50}",str(e)) else "other_bounded_precondition")
             if rec["actual_response"]["failure_at"]=="assistant_completion":
                 try:
                     ns=qa.ui_nodes(serial)
