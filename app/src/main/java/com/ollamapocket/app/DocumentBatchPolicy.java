@@ -309,12 +309,17 @@ final class DocumentBatchPolicy {
     private static final Pattern BRACKET=Pattern.compile("\\[([^\\[\\]\\r\\n]*)\\]|［([^［］\\r\\n]*)］");
     // Detect noncanonical Unicode digit/width/spacing variants as warnings, never normalize them into evidence.
     private static final Pattern REFERENCE=Pattern.compile("(?<![A-Za-z_Ａ-Ｚａ-ｚ＿\\p{Nd}])[DdＤｄ][\\t\\p{Zs}]*\\p{Nd}+[\\t\\p{Zs}]*[-‐‑–—−－][\\t\\p{Zs}]*[SsＳｓ][\\t\\p{Zs}]*\\p{Nd}+(?![A-Za-z_Ａ-Ｚａ-ｚ＿\\p{Nd}])");
+    // Frozen pre-r024 grammar: only for authenticated v1 report digests and historical replay.
+    private static final Pattern LEGACY_REFERENCE=Pattern.compile("(?i)(?<![A-Za-z0-9_])D[ \\t]*[0-9]+[ \\t]*[-‐-–—][ \\t]*S[ \\t]*[0-9]+(?![A-Za-z0-9_])");
     static Citations citations(String synthesis,List<Note> notes){
+        return citations(synthesis,notes,false);
+    }
+    static Citations citations(String synthesis,List<Note> notes,boolean legacy){
         Set<String> known=new LinkedHashSet<>(),valid=new LinkedHashSet<>(),unknown=new LinkedHashSet<>();
         for(Note n:notes)if(AttachmentText.hasContent(n.unit.text))known.add(n.unit.id());
         Matcher groups=BRACKET.matcher(synthesis==null?"":synthesis);
         while(groups.find()){
-            Matcher m=REFERENCE.matcher(groups.group(1)!=null?groups.group(1):groups.group(2));
+            Matcher m=(legacy?LEGACY_REFERENCE:REFERENCE).matcher(groups.group(1)!=null?groups.group(1):groups.group(2));
             while(m.find()){String id=m.group();(known.contains(id)?valid:unknown).add(id);}
         }
         return new Citations(valid,unknown);

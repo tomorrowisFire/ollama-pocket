@@ -8,9 +8,10 @@ import org.json.JSONObject;
 final class DeepDialogueExport {
     private DeepDialogueExport(){}
     /** Link only the existing shareable report JSON, never hash raw original/extracted source text. */
-    static String reportDigest(DocumentBatchReport report)throws Exception{
+    static String reportDigest(DocumentBatchReport report)throws Exception{return reportDigest(report,false);}
+    static String reportDigest(DocumentBatchReport report,boolean legacy)throws Exception{
         byte[] hash=java.security.MessageDigest.getInstance("SHA-256")
-            .digest(report.json().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            .digest(report.json(legacy).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         StringBuilder hex=new StringBuilder(64);
         for(byte b:hash){int n=b&255;hex.append(Character.forDigit(n>>>4,16)).append(Character.forDigit(n&15,16));}
         return hex.toString();

@@ -105,7 +105,13 @@ final class DocumentBatchReport {
             .put("request_and_elapsed_scope","LATEST_RESUME_ATTEMPT_ONLY");
         return boundedJson(root.toString(2));
     }
-    String json()throws Exception{
+    String json()throws Exception{return json(false);}
+    /** Historical digest reconstruction only; ordinary exports always use strict citations. */
+    String json(boolean legacy)throws Exception{
+        DocumentBatchPolicy.Citations citations=legacy?
+            DocumentBatchPolicy.citations(result.status==DocumentBatchPolicy.Status.COMPLETED?result.synthesis:"",completed,true):this.citations;
+        List<DocumentCitationCoverage.Source> citationCoverage=legacy?
+            DocumentBatchPolicy.citationCoverage(plan.sources.size(),result,citations):this.citationCoverage;
         JSONArray sources=new JSONArray(),notes=new JSONArray();
         for(int i=0;i<plan.sources.size();i++){
             DocumentBatchPolicy.Source s=plan.sources.get(i);

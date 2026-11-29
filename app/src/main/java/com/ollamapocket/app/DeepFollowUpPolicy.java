@@ -61,10 +61,11 @@ final class DeepFollowUpPolicy {
         private final long revision;
         final String question,prompt;
         final int source;
+        final boolean legacyCitationPolicy;
         final List<Evidence> evidence;
-        private Request(Session owner,long revision,String question,int source,String prompt,List<Evidence> evidence){
+        private Request(Session owner,long revision,String question,int source,String prompt,List<Evidence> evidence,boolean legacyCitationPolicy){
             this.owner=owner;this.revision=revision;this.question=question;this.source=source;
-            this.prompt=prompt;this.evidence=Collections.unmodifiableList(new ArrayList<>(evidence));
+            this.prompt=prompt;this.legacyCitationPolicy=legacyCitationPolicy;this.evidence=Collections.unmodifiableList(new ArrayList<>(evidence));
         }
     }
     static final class Turn {
@@ -72,11 +73,13 @@ final class DeepFollowUpPolicy {
         final Request request;
         final String answer;
         final DocumentBatchPolicy.Citations citations;
+        private final DocumentBatchPolicy.Citations replayCitations;
         private Turn(long number,Request request,String answer){
             this.number=number;this.request=request;this.answer=answer;
             List<DocumentBatchPolicy.Note> included=new ArrayList<>();
             for(Evidence evidence:request.evidence)included.add(evidence.note);
             citations=DocumentBatchPolicy.citations(answer,included);
+            replayCitations=request.legacyCitationPolicy?DocumentBatchPolicy.citations(answer,included,true):citations;
         }
     }
     static final class Session {
@@ -134,14 +137,15 @@ final class DeepFollowUpPolicy {
             if(to<=from||!AttachmentText.hasContent(value.substring(from,to)))return null;
             return new Evidence(note,from,to);
         }
-        Request prepare(String question,int source){
+        Request prepare(String question,int source){return prepare(question,source,false);}
+        private Request prepare(String question,int source,boolean legacy){
             question=text(question,MAX_QUESTION);
             if(source < -1||source>=report.plan.sources.size()||source>=0&&!available(source))
                 throw new IllegalArgumentException("No completed evidence for source");
             // Canonical bracketed IDs are explicit requests for those completed units.
             // Never silently substitute other units when an ID is unavailable or conflicts
             // with the selected source. Other text still locates the relevant window.
-            DocumentBatchPolicy.Citations requested=DocumentBatchPolicy.citations(question,report.completed);
+            DocumentBatchPolicy.Citations requested=DocumentBatchPolicy.citations(question,report.completed,legacy);
             if(!requested.unknown.isEmpty()||requested.valid.size()>MAX_EVIDENCE)
                 throw new IllegalArgumentException("Unavailable or excessive explicit evidence IDs");
             List<String> query=terms(question.replaceAll("\\[[^\\[\\]\\r\\n]*\\]|［[^［］\\r\\n]*］"," "));
@@ -150,7 +154,7 @@ final class DeepFollowUpPolicy {
             Set<String> priorCited=new HashSet<>();
             if(previous!=null){
                 for(Evidence e:previous.request.evidence)priorWindows.put(e.id,e);
-                priorCited.addAll(previous.citations.valid);
+                priorCited.addAll((legacy?previous.replayCitations:previous.citations).valid);
             }
             List<DocumentBatchPolicy.Note> ranked=new ArrayList<>();
             for(DocumentBatchPolicy.Note note:report.completed)
@@ -183,7 +187,7 @@ final class DeepFollowUpPolicy {
                     }
                     if(exact.size()==explicit.size()&&DocumentBatchPolicy.fits(candidate,TOKENS)){
                         if(DocumentBatchPolicy.fits(candidate+context,TOKENS))candidate+=context;
-                        return new Request(this,revision,question,source,candidate,exact);
+                        return new Request(this,revision,question,source,candidate,exact,legacy);
                     }
                 }
                 throw new IllegalArgumentException("Explicit evidence exceeds context budget");
@@ -210,7 +214,7 @@ final class DeepFollowUpPolicy {
             }
             if(selected.isEmpty())throw new IllegalArgumentException("No fitting evidence");
             if(DocumentBatchPolicy.fits(prompt+context,TOKENS))prompt+=context;
-            return new Request(this,revision,question,source,prompt,selected);
+            return new Request(this,revision,question,source,prompt,selected,legacy);
         }
         Turn commit(Request request,String answer){
             if(!current(request)||revision==Long.MAX_VALUE)throw new IllegalArgumentException("Stale follow-up");
@@ -243,8 +247,13 @@ final class DeepFollowUpPolicy {
     }
     static final class SavedTurn {
         final long number;final String question,answer;final int source;final List<SavedRange> ranges;
+        final boolean legacyCitationPolicy;
         SavedTurn(long number,String question,String answer,int source,List<SavedRange> ranges){
+            this(number,question,answer,source,ranges,false);
+        }
+        SavedTurn(long number,String question,String answer,int source,List<SavedRange> ranges,boolean legacyCitationPolicy){
             this.number=number;this.question=question;this.answer=answer;this.source=source;
+            this.legacyCitationPolicy=legacyCitationPolicy;
             this.ranges=Collections.unmodifiableList(new ArrayList<>(ranges));
         }
     }
@@ -256,10 +265,14 @@ final class DeepFollowUpPolicy {
             history.size()==Math.min(count,(long)MAX_RETAINED_TURNS));
         Session session=new Session(report);
         session.revision=count-history.size();
+        boolean seenStrict=false;
         for(SavedTurn row:history){
             saved(row!=null&&row.number==session.revision+1&&row.source>=-1&&
                 row.source<report.plan.sources.size()&&(row.source<0||session.available(row.source))&&
                 !row.ranges.isEmpty()&&row.ranges.size()<=MAX_EVIDENCE);
+            // Migration is one-way: legacy history may precede, never follow a strict turn.
+            saved(!seenStrict||!row.legacyCitationPolicy);
+            if(!row.legacyCitationPolicy)seenStrict=true;
             String question=text(row.question,MAX_QUESTION),answer=text(row.answer,MAX_ANSWER);
             List<Evidence> evidence=new ArrayList<>();Set<String> seen=new HashSet<>();
             for(SavedRange range:row.ranges){
@@ -274,7 +287,7 @@ final class DeepFollowUpPolicy {
                     (hi==value.length()||!Character.isHighSurrogate(value.charAt(hi-1))||!Character.isLowSurrogate(value.charAt(hi))));
                 evidence.add(new Evidence(note,lo,hi));
             }
-            DocumentBatchPolicy.Citations requested=DocumentBatchPolicy.citations(question,report.completed);
+            DocumentBatchPolicy.Citations requested=DocumentBatchPolicy.citations(question,report.completed,row.legacyCitationPolicy);
             saved(requested.unknown.isEmpty());
             if(!requested.valid.isEmpty()){
                 List<String> ids=new ArrayList<>();for(Evidence e:evidence)ids.add(e.id);
@@ -284,14 +297,14 @@ final class DeepFollowUpPolicy {
             // The oldest retained turn may have an omitted predecessor, so validate its
             // authenticated coordinates structurally instead of inventing that predecessor.
             if(session.revision==0||!session.turns.isEmpty()){
-                Request replay=session.prepare(question,row.source);
+                Request replay=session.prepare(question,row.source,row.legacyCitationPolicy);
                 saved(replay.evidence.size()==evidence.size());
                 for(int i=0;i<evidence.size();i++){
                     Evidence a=replay.evidence.get(i),b=evidence.get(i);
                     saved(a.id.equals(b.id)&&a.start==b.start&&a.end==b.end);
                 }
             }
-            Request historical=new Request(session,session.revision,question,row.source,"",evidence);
+            Request historical=new Request(session,session.revision,question,row.source,"",evidence,row.legacyCitationPolicy);
             session.commit(historical,answer);
         }
         saved(session.revision==count);
