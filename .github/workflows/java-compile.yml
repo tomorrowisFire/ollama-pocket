@@ -400,6 +400,8 @@ jobs:
           java -cp "$cp" com.ollamapocket.app.DeepSessionOrphanCleanupTest
           javac --release 17 -cp "$cp" -d /tmp/attachment-tests app/src/main/java/com/ollamapocket/app/DeepSessionSaveRecovery.java tests/DeepSessionSaveRecoveryTest.java
           java -cp "$cp" com.ollamapocket.app.DeepSessionSaveRecoveryTest
+          javac --release 17 -cp "$cp" -d /tmp/attachment-tests tests/DeepSessionStorageIntegrationTest.java
+          java -cp "$cp" com.ollamapocket.app.DeepSessionStorageIntegrationTest
       - name: Test independent strict tool JSON admission
         run: |
           mkdir -p /tmp/tool-json-tests

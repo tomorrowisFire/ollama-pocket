@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r021-atomic-session-capacity-candidate",
+  "revision": "F12-file-intake-r022-storage-integration-regression-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "f20b471c7358bd01ad2bec2da2e8157291b77524",
+  "priorCandidate": "e420d126ef6c7ad0194d8a5cc36518a20ae180c2",
   "modules": [
     {
       "stage": "A-text",
@@ -185,5 +185,5 @@
       "sha": "55c1ad0f17fd05befe18816286a3d206df5bd902"
     }
   ],
-  "reason": "Preserve r018-r020 candidates. Fix actual create-capacity race: enforce the existing 100 regular records / 1024 directory items inside the atomic store lock, reserve one entry on create, permit exact-revision update at capacity. Existing UI precheck stays advisory. Expanded store host fixture 163/163 PASS (51 prior +112 additional checks); no data format, grant, inference, UI or production change. Combined CI, Android process death/device tests NOT_RUN. r017 official push revalidation pending at preparation."
+  "reason": "Preserve r018-r021. Add AX cross-module host storage regression, actual 42/42 PASS including forced exit of a separate synthetic staging JVM and interprocess lock checks. Exact parent dependency blobs and locally tested fixture hash verified. No production source change. Register ninth host fixture and exact scope paths. r018 FAST completed success, FULL pending at preparation; no new live branch activation. Combined CI, actual Android process death, power-loss and independent review NOT_RUN."
 }
