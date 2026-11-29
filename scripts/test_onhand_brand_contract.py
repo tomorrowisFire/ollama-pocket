@@ -252,6 +252,13 @@ assert "ProjectReportHandoff.compactDialogue(reviewed)" in deep_batch
 assert "R.string.deep_follow_project_compact_notice" in deep_batch
 assert "requested.valid.size()>MAX_EVIDENCE" in (src/"DeepFollowUpPolicy.java").read_text()
 assert "R.string.batch_compact_project_notice" in deep_batch
+pdf_client=(src/"PdfTextClient.java").read_text()
+assert "PdfExcerpt.ReplySlot<Bundle> result=new PdfExcerpt.ReplySlot<>()" in pdf_client
+assert "if(result.offer(data))done.countDown()" in pdf_client
+assert "private void failed(){result.stop();done.countDown();}" in pdf_client
+assert "owned=result.sealAndTake();" in pdf_client and "Bundle abandoned=result.sealAndTake();" in pdf_client
+assert "Bundle transferred=owned;owned=null;return transferred;" in pdf_client
+assert "if(owned!=null)closePixels(owned);" in pdf_client and "if(abandoned!=null)closePixels(abandoned);" in pdf_client
 clipboard=deep_batch.split("private void copyReport(int title,String notice,String value,BooleanSupplier sameDialogue)",1)[1].split("private void inspectCompleted()",1)[0]
 assert clipboard.count("!eligible.getAsBoolean()||!sameDialogue.getAsBoolean()") == 2
 assert "result!=reviewed||analyzed!=reviewedPlan" in clipboard

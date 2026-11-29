@@ -6,6 +6,22 @@ import java.util.Locale;
 final class PdfExcerpt {
     static final int MAX_BYTES=500*1024*1024, MAX_PAGES=12;
     private PdfExcerpt(){}
+    /** One-shot ownership for an isolated PDF reply. Admission and detachment
+     * share one monitor so a timed-out caller cannot orphan a late payload.
+     * Cleanup of rejected/detached values is the caller's responsibility and
+     * must run outside this monitor. Pure Java for deterministic host tests. */
+    static final class ReplySlot<T>{
+        private boolean accepting=true;
+        private T pending;
+        synchronized boolean open(){return accepting;}
+        synchronized boolean offer(T value){
+            java.util.Objects.requireNonNull(value);
+            if(!accepting||pending!=null)return false;
+            pending=value;accepting=false;return true;
+        }
+        synchronized void stop(){accepting=false;}
+        synchronized T sealAndTake(){accepting=false;T value=pending;pending=null;return value;}
+    }
     static boolean supports(String name){
         return name!=null&&name.toLowerCase(Locale.ROOT).endsWith(".pdf");
     }
