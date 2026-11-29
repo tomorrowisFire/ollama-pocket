@@ -336,8 +336,12 @@ final class DocumentBatchUi {
         LinearLayout followActions=new AdaptiveAnswerActions(owner);panel.addView(followActions,WorkbenchStyle.row(owner));
         followAsk=button(followActions,R.string.deep_follow_ask,this::askFollowUp);
         followCopy=button(followActions,R.string.deep_follow_copy,()->{
-            if(followSession!=null&&followSession.count()>0)
-                copyReport(R.string.deep_follow_copy,s(R.string.attachment_copy_notice),followSession.transcript());
+            final DeepFollowUpPolicy.Session reviewed=followSession;
+            if(reviewed!=null&&reviewed.count()>0){
+                final long revision=reviewed.count();
+                copyReport(R.string.deep_follow_copy,s(R.string.attachment_copy_notice),reviewed.transcript(),
+                    ()->followSession==reviewed&&reviewed.count()==revision);
+            }
         });
         followSave=button(followActions,R.string.deep_follow_save,()->exportFollowUp(false));
         followSaveJson=button(followActions,R.string.deep_follow_save_json,()->exportFollowUp(true));
@@ -847,10 +851,17 @@ final class DocumentBatchUi {
                 ()->visible()&&!busy()&&confirmation==null&&result==reviewed&&analyzed==plan&&eligible.getAsBoolean(),false);
         }catch(Exception e){toast(R.string.artifact_file_export_invalid);}
     }
-    private void copyReport(int title,String notice,String value){
+    private void copyReport(int title,String notice,String value){copyReport(title,notice,value,()->true);}
+    private void copyReport(int title,String notice,String value,BooleanSupplier sameDialogue){
         final DocumentBatchPolicy.Result reviewed=result;
+        final DocumentBatchPolicy.Plan reviewedPlan=analyzed;
+        if(!visible()||busy()||reward.blocked()||reviewed==null||reviewedPlan==null||
+                !eligible.getAsBoolean()||!sameDialogue.getAsBoolean())return;
         confirm(title,notice,()->{
-            if(busy()||result!=reviewed||reviewed==null)return;
+            // The same reviewed report, plan and (when applicable) dialogue revision
+            // must remain eligible at the moment of clipboard delivery.
+            if(!visible()||busy()||reward.blocked()||result!=reviewed||analyzed!=reviewedPlan||
+                    !eligible.getAsBoolean()||!sameDialogue.getAsBoolean())return;
             try{
                 ClipboardManager clipboard=(ClipboardManager)owner.getSystemService(Context.CLIPBOARD_SERVICE);
                 if(clipboard==null)throw new IllegalStateException("Clipboard unavailable");

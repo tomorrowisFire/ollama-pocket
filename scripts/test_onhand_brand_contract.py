@@ -252,6 +252,11 @@ assert "ProjectReportHandoff.compactDialogue(reviewed)" in deep_batch
 assert "R.string.deep_follow_project_compact_notice" in deep_batch
 assert "requested.valid.size()>MAX_EVIDENCE" in (src/"DeepFollowUpPolicy.java").read_text()
 assert "R.string.batch_compact_project_notice" in deep_batch
+clipboard=deep_batch.split("private void copyReport(int title,String notice,String value,BooleanSupplier sameDialogue)",1)[1].split("private void inspectCompleted()",1)[0]
+assert clipboard.count("!eligible.getAsBoolean()||!sameDialogue.getAsBoolean()") == 2
+assert "result!=reviewed||analyzed!=reviewedPlan" in clipboard
+assert clipboard.index("!sameDialogue.getAsBoolean()") < clipboard.index("clipboard.setPrimaryClip(")
+assert "()->followSession==reviewed&&reviewed.count()==revision" in deep_batch
 assert "R.string.attachment_source_zip_note:R.string.attachment_office_note" in deep_batch
 assert "R.string.attachment_source_zip_note:R.string.attachment_office_note" in main
 assert deep_batch.index("DocumentBatchPolicy.InputBudget budget=new") < deep_batch.index("// Reject known oversized selections")
@@ -826,6 +831,16 @@ assert "ArtifactFileExport.csvFromSafeTsv(ChatBlocks.spreadsheetTsv(b))" in rich
 chart_view=(src/"ChartArtifactView.java").read_text()
 assert "ArtifactFileExport.Format.CHART_CSV,chart::csv" in chart_view
 assert "ArtifactFileExport.Format.CHART_HTML,chart::html" in chart_view
+# Both document pickers and both provider writers share an exclusive export reservation.
+legacy=main.split("private boolean chatExportOccupied()",1)[1].split("/** Export one explicitly chosen rendered artifact",1)[0]
+assert "!exportScope.isEmpty()||chatExportWriting||artifactExportPending!=null||artifactExportWriting||artifactExportReview!=null" in legacy
+assert legacy.count("if(chatExportOccupied())")==2
+assert '"content".equals(data.getData().getScheme())' in legacy
+assert "chatExportWriting=true;" in legacy and legacy.count("chatExportWriting=false;")==2
+assert "ArtifactFileExport.writeSnapshot(out,content.getBytes(StandardCharsets.UTF_8))" in legacy
+assert "exportScope.isEmpty()&&!chatExportWriting&&guard.getAsBoolean()" in artifact
+assert "chatExportWriting||!exportScope.isEmpty()||data==null" in artifact
+assert "if(!Thread.currentThread().isInterrupted())message=R.string.artifact_file_export_done;" in artifact
 print("PASS: F11-2E explicit artifact storage picker and immutable payload")
 
 # F11-2F: explicit terminal report and immutable project version exports; single-revision report creation.
