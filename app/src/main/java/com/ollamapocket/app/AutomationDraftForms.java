@@ -18,7 +18,8 @@ final class AutomationDraftForms {
     }
     static final class Row {
         String id,prompt,expect,next,other;
-        boolean condition,contains,previous;
+        String resultRules="";
+        boolean condition,contains,previous,structured;
         Row(String id,String prompt,String expect,String next,String other,boolean condition,boolean contains,boolean previous){
             this.id=id;this.prompt=prompt;this.expect=expect;this.next=next;this.other=other;
             this.condition=condition;this.contains=contains;this.previous=previous;
@@ -38,8 +39,10 @@ final class AutomationDraftForms {
                 model=parsed.model;digest=parsed.digest;retain=parsed.retainOutputs;
                 for(WorkflowBranchPlan.Node n:parsed.graph.nodes()){
                     BranchWorkflowRun.Task t=parsed.tasks.get(n.id);
-                    rows.add(new Row(n.id,t.prompt,t.expect,n.onTrue,n.onFalse==null?WorkflowBranchPlan.BLOCK:n.onFalse,
-                            t.condition,t.contains,t.usePrevious));
+                    Row row=new Row(n.id,t.prompt,t.expect,n.onTrue,n.onFalse==null?WorkflowBranchPlan.BLOCK:n.onFalse,
+                            t.condition,t.contains,t.usePrevious);
+                    row.structured=t.resultGate!=null;if(row.structured)row.resultRules=t.resultGate.encode();
+                    rows.add(row);
                 }
                 baseline=canonical();
             }
@@ -85,9 +88,11 @@ final class AutomationDraftForms {
                 if(!validId(r.id)||!ids.add(r.id))return i;
                 try{
                     ReviewedLocalPolicy.text(r.prompt,2000);
-                    if(!r.condition)ReviewedLocalPolicy.text(r.expect,200);
-                }catch(IllegalArgumentException invalid){return i;}
-                if(r.condition&&r.contains||(!retain&&(r.contains||r.previous))||i==0&&r.previous)return i;
+                    if(r.structured)WorkflowResultGate.parse(r.resultRules).requirePromptBudget(r.prompt,r.previous);
+                    else if(!r.condition)ReviewedLocalPolicy.text(r.expect,200);
+                }catch(Exception invalid){return i;}
+                if(r.condition&&(r.contains||r.structured)||r.structured&&r.contains||
+                        (!retain&&(r.contains||r.previous))||i==0&&r.previous)return i;
             }
             Set<String> reached=new HashSet<>();
             if(!rows.isEmpty())reached.add(rows.get(0).id);
@@ -104,11 +109,17 @@ final class AutomationDraftForms {
             for(Row r:rows){
                 JSONObject n=new JSONObject().put("id",r.id).put("kind",r.condition?"condition":"task").put("prompt",r.prompt);
                 if(r.condition){
-                    if(r.contains)throw new IllegalArgumentException("Condition cannot use text gate");
+                    if(r.contains||r.structured)throw new IllegalArgumentException("Condition cannot use result gate");
                     n.put("true",r.next).put("false",r.other);
                 }else{
-                    n.put("expect",r.expect).put("next",r.next);
-                    if(r.contains)n.put("gate","contains");
+                    n.put("next",r.next);
+                    if(r.structured){
+                        if(r.contains)throw new IllegalArgumentException("Conflicting result gates");
+                        n.put("gate","json").put("expect",new JSONObject(WorkflowResultGate.parse(r.resultRules).encode()));
+                    }else{
+                        n.put("expect",r.expect);
+                        if(r.contains)n.put("gate","contains");
+                    }
                 }
                 if(r.previous)n.put("usePrevious",true);
                 if(!retain&&(r.previous||r.contains))throw new IllegalArgumentException("Retention required");

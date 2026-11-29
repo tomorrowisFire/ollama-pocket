@@ -40,6 +40,7 @@ final class DocumentBatchUi {
     private DocumentBatchPolicy.Result result,resumeCheckpoint;
     private DocumentBatchReport resumeProgressReport;
     private Button saveResumeProgress,savePrivateSession,restorePrivateSession,deletePrivateSession,cleanupStaging;
+    private ActionSection sessionActions,reportActions,dialogueActions;
     private String savedSessionId;
     private byte[] savedSessionRevision;
     private DeepSessionSaveRecovery.Receipt uncertainSave;
@@ -78,8 +79,39 @@ final class DocumentBatchUi {
     }
     private Button button(LinearLayout panel,int resource,Runnable action){
         Button b=new Button(owner);b.setText(resource);WorkbenchStyle.button(owner,b,resource);
-        b.setOnClickListener(v->{if(visible()&&b.isAttachedToWindow()&&b.isEnabled()&&!busy()&&!reward.blocked()&&confirmation==null)action.run();});
+        b.setOnClickListener(v->{if(visible()&&b.isAttachedToWindow()&&b.isShown()&&b.hasWindowFocus()&&b.isEnabled()&&!busy()&&!reward.blocked()&&confirmation==null)action.run();});
         panel.addView(b,WorkbenchStyle.row(owner));return b;
+    }
+    /** Secondary controls stay attached with their original listeners; a collapsed body is not actionable. */
+    private final class ActionSection {
+        final LinearLayout body;
+        final Button header;
+        final int title;
+        private boolean expanded;
+        ActionSection(LinearLayout parent,int title){
+            this.title=title;
+            header=button(parent,title,()->{
+                if(eligible.getAsBoolean())setExpanded(!expanded);
+            });
+            body=new LinearLayout(owner);body.setOrientation(LinearLayout.VERTICAL);body.setSaveEnabled(false);
+            parent.addView(body,WorkbenchStyle.row(owner));
+            setExpanded(false);
+        }
+        void setExpanded(boolean value){
+            if(!value){
+                View focused=body.findFocus();
+                if(focused!=null){focused.clearFocus();header.requestFocus();}
+            }
+            expanded=value;body.setVisibility(value?View.VISIBLE:View.GONE);
+            header.setText(owner.getString(value?R.string.deep_actions_collapse:R.string.deep_actions_expand,s(title)));
+        }
+        void update(boolean available,boolean idle){
+            if(!available)setExpanded(false);
+            header.setVisibility(available?View.VISIBLE:View.GONE);
+            // Modal blocking is checked at dispatch; do not latch a disabled header after chooser dismissal.
+            header.setEnabled(available&&idle&&eligible.getAsBoolean());
+            body.setVisibility(available&&expanded?View.VISIBLE:View.GONE);
+        }
     }
     private void confirm(int title,String body,Runnable action){
         if(confirmation!=null)confirmation.dismiss();
@@ -113,6 +145,10 @@ final class DocumentBatchUi {
         restorePrivateSession.setEnabled(idle&&sources==null&&result==null);
         deletePrivateSession.setEnabled(idle);
         cleanupStaging.setEnabled(idle);
+        if(uncertainSave!=null)sessionActions.setExpanded(true);
+        sessionActions.update(true,idle);
+        reportActions.update(result!=null||resumeProgressReport!=null,idle);
+        dialogueActions.update(followSession!=null&&followSession.count()>0,idle);
         followAsk.setEnabled(idle&&hasEvidence);
         boolean hasDialogue=idle&&followSession!=null&&followSession.count()>0;
         followCopy.setEnabled(hasDialogue);
@@ -256,6 +292,7 @@ final class DocumentBatchUi {
     void showSaved(){
         if(closed||dialog!=null||busy()||!eligible.getAsBoolean()){toast(R.string.busy);return;}
         openScreen(1);
+        sessionActions.setExpanded(true);
         status.setText(R.string.deep_session_choose);
         enabled();
     }
@@ -283,14 +320,16 @@ final class DocumentBatchUi {
         inspect=button(inspectionActions,R.string.batch_inspect_excerpt,this::inspectCompleted);
         resumeBatch=button(panel,R.string.deep_resume_batch,()->start(true));
         resumeBatch.setEnabled(false);
-        saveResumeProgress=button(panel,R.string.deep_resume_progress_save,this::exportResumeProgress);
-        saveResumeProgress.setVisibility(View.GONE);saveResumeProgress.setEnabled(false);
-        savePrivateSession=button(panel,R.string.deep_session_save,this::savePrivateSession);
+        sessionActions=new ActionSection(panel,R.string.deep_actions_sessions);
+        savePrivateSession=button(sessionActions.body,R.string.deep_session_save,this::savePrivateSession);
         savePrivateSession.setEnabled(false);
-        restorePrivateSession=button(panel,R.string.deep_session_restore,()->browsePrivateSessions(false));
-        deletePrivateSession=button(panel,R.string.deep_session_delete,()->browsePrivateSessions(true));
-        cleanupStaging=button(panel,R.string.deep_session_cleanup,this::browseOrphanStaging);
-        LinearLayout copyActions=new AdaptiveAnswerActions(owner);panel.addView(copyActions,WorkbenchStyle.row(owner));
+        restorePrivateSession=button(sessionActions.body,R.string.deep_session_restore,()->browsePrivateSessions(false));
+        deletePrivateSession=button(sessionActions.body,R.string.deep_session_delete,()->browsePrivateSessions(true));
+        cleanupStaging=button(sessionActions.body,R.string.deep_session_cleanup,this::browseOrphanStaging);
+        reportActions=new ActionSection(panel,R.string.deep_actions_report);
+        saveResumeProgress=button(reportActions.body,R.string.deep_resume_progress_save,this::exportResumeProgress);
+        saveResumeProgress.setVisibility(View.GONE);saveResumeProgress.setEnabled(false);
+        LinearLayout copyActions=new AdaptiveAnswerActions(owner);reportActions.body.addView(copyActions,WorkbenchStyle.row(owner));
         copy=button(copyActions,R.string.batch_copy,()->{
             if(result==null||analyzed==null||busy())return;
             copyReport(R.string.batch_copy,s(R.string.attachment_copy_notice),report(analyzed,result));
@@ -300,11 +339,11 @@ final class DocumentBatchUi {
             try{copyReport(R.string.batch_copy_json,s(R.string.attachment_copy_notice)+"\n\n"+s(R.string.batch_json_notice),snapshot().json());}
             catch(Exception e){toast(R.string.batch_export_failed);}
         });
-        LinearLayout fileActions=new AdaptiveAnswerActions(owner);panel.addView(fileActions,WorkbenchStyle.row(owner));
+        LinearLayout fileActions=new AdaptiveAnswerActions(owner);reportActions.body.addView(fileActions,WorkbenchStyle.row(owner));
         saveJsonFile=button(fileActions,R.string.batch_save_json_file,()->exportReportFile(true));
         saveTextFile=button(fileActions,R.string.batch_save_text_file,()->exportReportFile(false));
         saveJsonFile.setEnabled(false);saveTextFile.setEnabled(false);
-        saveProject=button(panel,R.string.project_report_save,()->{
+        saveProject=button(reportActions.body,R.string.project_report_save,()->{
             if(!visible()||busy()||ProjectWorkspaceUi.busy()||!eligible.getAsBoolean()||result==null||analyzed==null)return;
             final DocumentBatchPolicy.Result reviewed=result;
             try{
@@ -335,14 +374,16 @@ final class DocumentBatchUi {
         label(panel,s(R.string.deep_follow_notice),false);
         LinearLayout followActions=new AdaptiveAnswerActions(owner);panel.addView(followActions,WorkbenchStyle.row(owner));
         followAsk=button(followActions,R.string.deep_follow_ask,this::askFollowUp);
-        followCopy=button(followActions,R.string.deep_follow_copy,()->{
+        followTranscript=label(panel,"",true);
+        dialogueActions=new ActionSection(panel,R.string.deep_actions_dialogue);
+        LinearLayout dialogueExports=new AdaptiveAnswerActions(owner);dialogueActions.body.addView(dialogueExports,WorkbenchStyle.row(owner));
+        followCopy=button(dialogueExports,R.string.deep_follow_copy,()->{
             if(followSession!=null&&followSession.count()>0)
                 copyReport(R.string.deep_follow_copy,s(R.string.attachment_copy_notice),followSession.transcript());
         });
-        followSave=button(followActions,R.string.deep_follow_save,()->exportFollowUp(false));
-        followSaveJson=button(followActions,R.string.deep_follow_save_json,()->exportFollowUp(true));
-        followProject=button(panel,R.string.deep_follow_project,this::saveFollowUpProject);
-        followTranscript=label(panel,"",true);
+        followSave=button(dialogueExports,R.string.deep_follow_save,()->exportFollowUp(false));
+        followSaveJson=button(dialogueExports,R.string.deep_follow_save_json,()->exportFollowUp(true));
+        followProject=button(dialogueActions.body,R.string.deep_follow_project,this::saveFollowUpProject);
         followAsk.setEnabled(false);followCopy.setEnabled(false);followSave.setEnabled(false);followSaveJson.setEnabled(false);followProject.setEnabled(false);
         ScrollView scroll=new ScrollView(owner);scroll.addView(panel);
         AlertDialog d=new AlertDialog.Builder(owner).setTitle(R.string.batch_title).setView(scroll)

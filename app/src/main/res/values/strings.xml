@@ -1511,4 +1511,30 @@
     <string name="deep_session_size_large">File above the review limit; preserved</string>
     <string name="deep_session_read_failed">Cannot read or authenticate the selected session. Its stored copy is preserved.</string>
     <string name="deep_session_review_changed">The reviewed saved copy could not be revalidated. Select it again. Existing saved copies are preserved.</string>
+    <!-- r024 reviewed code copy, structured result checks and deep action sections. -->
+    <string name="code_review_open">Review/edit copy</string>
+    <string name="code_review_title">Review code copy</string>
+    <string name="code_review_notice">Edit a temporary copy of up to 32,000 characters. Closing this editor or leaving the app discards edits. The original answer stays unchanged. Check changes before exporting; code is never executed here.</string>
+    <string name="code_review_draft">Editable copy</string>
+    <string name="code_review_check">Check changes</string>
+    <string name="code_review_reset">Reset copy</string>
+    <string name="code_review_export">Export reviewed copy</string>
+    <string name="code_review_pending">Check this copy before exporting. Each edit requires a new check.</string>
+    <string name="code_review_checking">Checking copy…</string>
+    <string name="code_review_json_ok">JSON syntax and review limits passed. Schema and program behavior have not been checked.</string>
+    <string name="code_review_json_bad">JSON syntax or review limit failed near line %1$d, column %2$d. Correct the copy and check again.</string>
+    <string name="code_review_unchecked">Source has not been executed or checked for correctness. Review the changes before exporting.</string>
+    <string name="code_review_limit">Use nonempty, valid text of at most 32,000 characters for this copy.</string>
+    <string name="code_review_summary">%1$d characters · %2$d bytes</string>
+    <string name="integration_result_gate">Check structured result</string>
+    <string name="integration_result_rules">Result checks</string>
+    <string name="integration_result_rules_help">Define 1–8 JSON fields. Each field uses type string, boolean or number. Use equals for exact values, or min and max for an inclusive number range. Write numeric criteria as quoted decimals, up to 9 decimal places and magnitude 1,000,000,000,000. Extra or missing result fields fail. Review the example before use. Before execution, a compact canonical result using each range lower bound must fit within 1,600 characters.</string>
+    <string name="integration_result_example">Use example checks</string>
+    <string name="integration_result_review_notice">Passing means only that the reviewed field checks passed. It does not verify facts, source support or external action completion. The app does not automatically add expected values or ranges to the answer instructions.</string>
+    <string name="integration_result_passed">Reviewed result checks passed</string>
+    <string name="deep_actions_sessions">Saved sessions</string>
+    <string name="deep_actions_report">Report save and share</string>
+    <string name="deep_actions_dialogue">Dialogue save and share</string>
+    <string name="deep_actions_expand">Show %1$s</string>
+    <string name="deep_actions_collapse">Hide %1$s</string>
 </resources>

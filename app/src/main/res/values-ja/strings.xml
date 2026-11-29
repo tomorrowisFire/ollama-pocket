@@ -1511,4 +1511,30 @@
     <string name="deep_session_size_large">確認可能なサイズを超過・保存済みコピーを保持</string>
     <string name="deep_session_read_failed">選択したセッションを読み取るか認証できません。保存済みコピーは保持されます。</string>
     <string name="deep_session_review_changed">確認した保存済みコピーを再認証できませんでした。もう一度選択してください。保存済みコピーは保持されます。</string>
+    <!-- r024 reviewed code copy, structured result checks and deep action sections. -->
+    <string name="code_review_open">コピーを確認・編集</string>
+    <string name="code_review_title">コードのコピーを確認</string>
+    <string name="code_review_notice">32,000文字以内の一時コピーを編集します。この画面を閉じるかアプリを離れると編集内容は失われます。元の回答は変更されません。書き出す前に変更内容を確認してください。コードは実行しません。</string>
+    <string name="code_review_draft">編集するコピー</string>
+    <string name="code_review_check">変更内容を確認</string>
+    <string name="code_review_reset">コピーを元に戻す</string>
+    <string name="code_review_export">確認済みコピーを書き出す</string>
+    <string name="code_review_pending">書き出す前にコピーを確認してください。編集するたびに再確認が必要です。</string>
+    <string name="code_review_checking">コピーを確認中…</string>
+    <string name="code_review_json_ok">JSON構文と確認用の上限を満たしています。スキーマやプログラムの動作は検証していません。</string>
+    <string name="code_review_json_bad">%1$d行%2$d列付近でJSON構文または確認用の上限に問題があります。修正して再確認してください。</string>
+    <string name="code_review_unchecked">コードの実行や正確性の検証は行っていません。書き出す前に変更内容を確認してください。</string>
+    <string name="code_review_limit">内容のある有効なテキストを32,000文字以内で入力してください。</string>
+    <string name="code_review_summary">%1$d文字 · %2$dバイト</string>
+    <string name="integration_result_gate">構造化された結果を検証</string>
+    <string name="integration_result_rules">結果の検証条件</string>
+    <string name="integration_result_rules_help">JSONフィールドを1～8個指定します。typeはstring、boolean、numberから選びます。完全一致にはequals、両端を含む数値範囲にはminとmaxを使います。数値条件は引用符で囲んだ小数で指定し、小数点以下9桁まで、絶対値は1,000,000,000,000までです。結果の余分なフィールドや欠落は不合格になります。例は使用前に確認してください。 実行前に各範囲の下限値を使った簡潔な標準結果が1,600文字以内に収まることを確認します。</string>
+    <string name="integration_result_example">検証条件の例を使用</string>
+    <string name="integration_result_review_notice">合格は確認済みのフィールド条件を満たしたことだけを意味します。事実、出典による裏付け、外部操作の完了は検証しません。アプリは期待値や範囲を回答の指示に自動追加しません。</string>
+    <string name="integration_result_passed">確認済みの結果条件に合格</string>
+    <string name="deep_actions_sessions">保存済みセッション</string>
+    <string name="deep_actions_report">レポートの保存・共有</string>
+    <string name="deep_actions_dialogue">対話の保存・共有</string>
+    <string name="deep_actions_expand">%1$sを展開</string>
+    <string name="deep_actions_collapse">%1$sを折りたたむ</string>
 </resources>

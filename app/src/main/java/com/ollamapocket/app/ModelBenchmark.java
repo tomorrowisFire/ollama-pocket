@@ -22,8 +22,6 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -329,7 +327,7 @@ public final class ModelBenchmark {
                 "application/x-ndjson" : "text/event-stream");
         long started = SystemClock.elapsedRealtime();
         Sample sample = new Sample();
-        boolean terminal=false;long lastCheck=0;
+        final long[] lastCheck={0};
         try {
             byte[] bytes = requestBody(mode,model,tokens).toString()
                     .getBytes(StandardCharsets.UTF_8);
@@ -338,57 +336,29 @@ public final class ModelBenchmark {
             int responseCode = conn.getResponseCode();
             if (responseCode < 200 || responseCode >= 300)
                 throw new IOException(mode + " 추론 HTTP " + responseCode);
-            try(BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    conn.getInputStream(),StandardCharsets.UTF_8))) {
-                String line;
-                long wire=0;int lines=0;
-                while((line=LocalInferenceStream.line(reader,LocalInferenceStream.MAX_LINE))!=null) {
-                    wire+=line.length()+1L;if(wire>LocalInferenceStream.MAX_WIRE||++lines>LocalInferenceStream.MAX_LINES)throw new IOException("Benchmark stream limit");
-                    if(canceled||Thread.currentThread().isInterrupted())throw new InterruptedIOException("검사 취소");
-                    long now=SystemClock.elapsedRealtime();
-                    if(now-started>300_000)throw new java.net.SocketTimeoutException("Benchmark deadline");
-                    if(now-lastCheck>=1000){check(context);if("cooperative".equals(mode)&&!DistributedRunner.peersAvailable(context))throw new IOException("RPC peer disconnected");sample.minFreeMiB=Math.min(sample.minFreeMiB,Reading.capture(context).freeMiB);lastCheck=now;}
-                    String data;
-                    if("cpu".equals(mode)) data=line.trim();
-                    else {
-                        if(!line.startsWith("data:"))continue;
-                        data=line.substring(5).trim();
-                        if("[DONE]".equals(data))break;
-                    }
-                    if(data.isEmpty())continue;
-                    JSONObject obj = new JSONObject(data);
-                    if(obj.has("error"))throw new IOException(obj.optString("error"));
-                    String chunk = "cpu".equals(mode) ?
-                            obj.optString("response","") : obj.optString("content","");
-                    if(!chunk.isEmpty() && sample.firstTokenMs<0)
-                        sample.firstTokenMs=SystemClock.elapsedRealtime()-started;
-                    if("cpu".equals(mode) && Boolean.TRUE.equals(obj.opt("done"))) {
-                        terminal=true;
-                        sample.generated=obj.optLong("eval_count",0);
-                        sample.promptCount=obj.optLong("prompt_eval_count",0);
-                        sample.decodeTps=BenchmarkStats.tokensPerSecond(
-                            sample.generated, obj.optDouble("eval_duration",0)/1_000_000.0);
-                        sample.promptTps=BenchmarkStats.tokensPerSecond(
-                            sample.promptCount,obj.optDouble("prompt_eval_duration",0)/1_000_000.0);
-                    }
-                    if(!"cpu".equals(mode)) {
-                        JSONObject timings=obj.optJSONObject("timings");
-                        if(timings!=null&&Boolean.TRUE.equals(obj.opt("stop"))) {
-                            terminal=true;
-                            sample.generated=timings.optLong("predicted_n",0);
-                            sample.promptCount=timings.optLong("prompt_n",0);
-                            sample.decodeTps=BenchmarkStats.tokensPerSecond(
-                                sample.generated,timings.optDouble("predicted_ms",0));
-                            sample.promptTps=BenchmarkStats.tokensPerSecond(
-                                sample.promptCount,timings.optDouble("prompt_ms",0));
+            try(BufferedReader reader=LocalInferenceStream.strictUtf8(conn.getInputStream())) {
+                BenchmarkSampleProtocol.Measurement measured=BenchmarkSampleProtocol.read(
+                    reader,"cpu".equals(mode),tokens,()->canceled,hasText->{
+                        if(canceled||Thread.currentThread().isInterrupted())throw new InterruptedIOException("검사 취소");
+                        long now=SystemClock.elapsedRealtime();
+                        if(now-started>300_000)throw new java.net.SocketTimeoutException("Benchmark deadline");
+                        if(now-lastCheck[0]>=1000){
+                            check(context);
+                            if("cooperative".equals(mode)&&!DistributedRunner.peersAvailable(context))
+                                throw new IOException("RPC peer disconnected");
+                            sample.minFreeMiB=Math.min(sample.minFreeMiB,Reading.capture(context).freeMiB);
+                            lastCheck[0]=now;
                         }
-                    }
-                }
+                        if(hasText&&sample.firstTokenMs<0)sample.firstTokenMs=now-started;
+                    });
+                sample.generated=measured.generated;
+                sample.promptCount=measured.promptCount;
+                sample.decodeTps=measured.decodeTps;
+                sample.promptTps=measured.promptTps;
             }
             check(context);
             if("cooperative".equals(mode)&&!DistributedRunner.peersAvailable(context))throw new IOException("RPC peer disconnected");
             sample.minFreeMiB=Math.min(sample.minFreeMiB,Reading.capture(context).freeMiB);
-            if(!terminal)throw new IOException("Incomplete benchmark stream");
             sample.elapsedMs = SystemClock.elapsedRealtime() - started;
             if(!BenchmarkProfile.adequateTokens(sample.generated,tokens) || !Double.isFinite(sample.decodeTps) || sample.decodeTps <= 0
                     || sample.firstTokenMs < 0)

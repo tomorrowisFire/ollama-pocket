@@ -1,8 +1,8 @@
 {
   "stage": "F12-file-intake-integration-candidate",
-  "revision": "F12-file-intake-r023-capacity-recovery-batch-candidate",
+  "revision": "F12-file-intake-r024-quality-batch-candidate",
   "scopeBaseline": "0152869a25bfa63e1e6e94c5ebb079ccc0facba8",
-  "priorCandidate": "1a467700747ca32e0da024ee913b16d02effec89",
+  "priorCandidate": "5b6a46ec5c6a208415de6728090a76739e48e0aa",
   "modules": [
     {
       "stage": "A-text",
@@ -183,7 +183,11 @@
     {
       "stage": "AU-catalog-metadata",
       "sha": "55c1ad0f17fd05befe18816286a3d206df5bd902"
+    },
+    {
+      "stage": "AV-reviewed-code-typed-result-deep-action-benchmark-quality",
+      "parent": "5b6a46ec5c6a208415de6728090a76739e48e0aa"
     }
   ],
-  "reason": "Cumulative r019-r022 batch over official r018, whose push FAST 46210773784 and FULL 46210773787 passed all six required jobs. Repair reproduced 1024-item interrupted replacement leaving 1025 and blocking reviewed cleanup: keep normal catalog/create limits, bound replacement staging under lock, allow one cleanup-only overflow slot when an eligible staging file exists. New regression RED on original sources and old-store mutation; exact checkout six host fixtures PASS 375 assertions including storage integration 86, using OpenJDK 21.0.13.1 -source 17 -target 17 (not --release 17). Exact cumulative FAST/FULL and official revalidation required; historical individual r019-r022 CI NOT_RUN. No automatic deletion or entitlement/native/production changes. Actual Android process death, device testing and final independent review NOT_RUN."
+  "reason": "Authorized quality batch over verified r023. Isolated code-copy review and exact export; optional reviewed typed scalar result predicates with canonical output budget; three attached deep-screen action groups preserving all14 secondary routes; exact benchmark stream admission replacing numeric and content coercion. Cross-review repaired modal-dismiss header latching and impossible numeric result contracts; production Android API26 compatibility preserved. New targeted host fixtures and affected regressions pass locally with Java21 -source17 -target17, not --release17. Exact SHA FAST/FULL, six required jobs, matching artifacts and official push revalidation required before completion. No actual speed/RAM/thermal claims, no fabricated90 score, no source correctness/factual accuracy/external-action claims. Automation remains paused; physical Android tests and final independent release review NOT_RUN."
 }

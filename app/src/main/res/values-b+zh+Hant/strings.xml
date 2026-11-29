@@ -1511,4 +1511,30 @@
     <string name="deep_session_size_large">檔案超過審查大小限制，已保留</string>
     <string name="deep_session_read_failed">無法讀取或驗證選取的工作階段。已儲存的副本保持不變。</string>
     <string name="deep_session_review_changed">無法重新驗證已確認的儲存副本。請重新選取。現有儲存副本保持不變。</string>
+    <!-- r024 reviewed code copy, structured result checks and deep action sections. -->
+    <string name="code_review_open">檢查並編輯副本</string>
+    <string name="code_review_title">檢查程式碼副本</string>
+    <string name="code_review_notice">編輯不超過32,000個字元的暫存副本。關閉此視窗或離開應用程式會捨棄編輯內容。原始回答保持不變。匯出前請檢查變更。此處不會執行程式碼。</string>
+    <string name="code_review_draft">可編輯副本</string>
+    <string name="code_review_check">檢查變更</string>
+    <string name="code_review_reset">重設副本</string>
+    <string name="code_review_export">匯出已檢查的副本</string>
+    <string name="code_review_pending">匯出前請檢查副本。每次編輯後都需要重新檢查。</string>
+    <string name="code_review_checking">正在檢查副本…</string>
+    <string name="code_review_json_ok">JSON語法與檢查限制已通過。尚未驗證結構描述或程式行為。</string>
+    <string name="code_review_json_bad">第%1$d行第%2$d欄附近未通過JSON語法或檢查限制。請修正後重新檢查。</string>
+    <string name="code_review_unchecked">尚未執行程式碼或驗證其正確性。匯出前請檢查變更。</string>
+    <string name="code_review_limit">請輸入非空的有效文字，且不超過32,000個字元。</string>
+    <string name="code_review_summary">%1$d個字元 · %2$d位元組</string>
+    <string name="integration_result_gate">驗證結構化結果</string>
+    <string name="integration_result_rules">結果驗證條件</string>
+    <string name="integration_result_rules_help">指定1至8個JSON欄位。type可為string、boolean或number。精確值使用equals，包含邊界的數字範圍使用min和max。數字條件須以引號包住的小數填寫，最多9位小數，絕對值不超過1,000,000,000,000。結果多出或缺少欄位均不通過。使用範例前請先檢查。 執行前會檢查使用各範圍下限值構成的精簡標準結果是否在1,600個字元以內。</string>
+    <string name="integration_result_example">使用範例驗證條件</string>
+    <string name="integration_result_review_notice">通過僅表示符合已檢查的欄位條件，並不驗證事實、來源依據或外部操作是否完成。應用程式不會自動將預期值或範圍加入回答指令。</string>
+    <string name="integration_result_passed">已通過審閱的結果條件</string>
+    <string name="deep_actions_sessions">已儲存的工作階段</string>
+    <string name="deep_actions_report">報告儲存與分享</string>
+    <string name="deep_actions_dialogue">對話儲存與分享</string>
+    <string name="deep_actions_expand">展開%1$s</string>
+    <string name="deep_actions_collapse">收合%1$s</string>
 </resources>

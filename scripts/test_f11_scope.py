@@ -85,6 +85,11 @@ ADDITIONS = frozenset([
 F12_STAGE = "F12-file-intake-integration-candidate"
 F12_BASELINE = "0152869a25bfa63e1e6e94c5ebb079ccc0facba8"
 F12_MODIFIABLE = frozenset([
+  "app/src/main/java/com/ollamapocket/app/ChatRichView.java",
+  "app/src/main/java/com/ollamapocket/app/ToolJsonPolicy.java",
+  "app/src/main/java/com/ollamapocket/app/BranchWorkflowRun.java",
+  "app/src/main/java/com/ollamapocket/app/AutomationDraftForms.java",
+  "app/src/main/java/com/ollamapocket/app/ModelBenchmark.java",
   "app/src/main/java/com/ollamapocket/app/ProjectReportHandoff.java",
   "tests/ProjectReportHandoffTest.java",
   ".github/workflows/java-compile.yml",
@@ -130,6 +135,14 @@ F12_MODIFIABLE = frozenset([
   "tests/test_f11_scope.py"
 ])
 F12_ADDITIONS = frozenset([
+  "app/src/main/java/com/ollamapocket/app/CodeArtifactReview.java",
+  "app/src/main/java/com/ollamapocket/app/CodeArtifactReviewUi.java",
+  "app/src/main/java/com/ollamapocket/app/WorkflowResultGate.java",
+  "app/src/main/java/com/ollamapocket/app/BenchmarkSampleProtocol.java",
+  "tests/CodeArtifactReviewTest.java",
+  "tests/WorkflowResultGateTest.java",
+  "tests/BenchmarkSampleProtocolTest.java",
+  "docs/on-hands-r024-quality-batch.md",
   "app/src/main/java/com/ollamapocket/app/DeepSessionCheckpointCipher.java",
   "app/src/main/java/com/ollamapocket/app/DeepSessionCheckpointStore.java",
   "app/src/main/java/com/ollamapocket/app/DeepSessionPlanBridge.java",

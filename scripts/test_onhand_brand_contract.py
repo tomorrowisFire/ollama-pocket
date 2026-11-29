@@ -219,7 +219,7 @@ staging_private=deep_batch.split("private void reviewOrphanStaging(",1)[1].split
 assert staging_private.index("cleanup.inspect(name)") < staging_private.index("confirm(R.string.deep_session_cleanup,") < staging_private.index("cleanup.discardReviewed(review)")
 assert "DeepSessionAndroidStorage.orphanCleanup(owner)" in staging_private
 assert "savedSessionId=" not in staging_private and "store.write(" not in staging_private
-assert "cleanupStaging=button(panel,R.string.deep_session_cleanup,this::browseOrphanStaging)" in deep_batch
+assert "cleanupStaging=button(sessionActions.body,R.string.deep_session_cleanup,this::browseOrphanStaging)" in deep_batch
 
 session_keys=set(re.findall(r"R\.string\.(deep_session_[a-z_]+)",main+deep_batch))
 assert len(session_keys)==36
@@ -837,3 +837,32 @@ assert "projectModal?ProjectWorkspaceUi.workBusy():ProjectWorkspaceUi.busy()" in
 assert "artifactExportReview!=d||!canExportArtifact(projectModal,guard)" in main
 assert "workspace?R.string.workspace_file_export_notice" in main
 print("PASS: F11-2F reviewed report/version file exports and atomic project creation")
+
+# r024: preserve the production wiring of the independently tested review boundaries.
+code_review=(src/"CodeArtifactReviewUi.java").read_text()
+for required in ("CodeArtifactReviewUi.open((MainActivity)c,v,language,original)",
+                 "reviewCodeButton(c,b.language,b.body,scale)"):
+    assert required in rich,required
+assert main.count("CodeArtifactReviewUi.cancel(this);")==2
+for required in ("!anchor.isShown()||!anchor.isEnabled()", "anchor.isAttachedToWindow()&&anchor.isShown()",
+                 "v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()", "session.edited(editor.getText().toString())",
+                 "session.complete(request,result,editor.getText().toString())", "session.export(editor.getText().toString())",
+                 "owner.requestArtifactExport(payload)", "FLAG_SECURE", "IME_FLAG_NO_PERSONALIZED_LEARNING"):
+    assert required in code_review,required
+for required in ("b.isShown()&&b.hasWindowFocus()", "!reward.blocked()&&confirmation==null",
+                 "header.setEnabled(available&&idle&&eligible.getAsBoolean())",
+                 "if(uncertainSave!=null)sessionActions.setExpanded(true)",
+                 "reportActions.update(result!=null||resumeProgressReport!=null,idle)",
+                 "dialogueActions.update(followSession!=null&&followSession.count()>0,idle)",
+                 "focused.clearFocus();header.requestFocus()"):
+    assert required in batch,required
+assert batch.count("=new ActionSection(panel,")==3
+measure=(src/"ModelBenchmark.java").read_text().split("private Sample measure(",1)[1].split("private EngineResult measureEngine(",1)[0]
+assert "BenchmarkSampleProtocol.read(" in measure and "LocalInferenceStream.strictUtf8(conn.getInputStream())" in measure
+assert "optLong(" not in measure and "optDouble(" not in measure and "optString(" not in measure
+branch=(src/"BranchWorkflowRun.java").read_text()
+assert "resultGate.accepts(value)" in branch and "resultGate.requirePromptBudget(prompt,usePrevious)" in branch
+for fixture in ("CodeArtifactReviewTest", "WorkflowResultGateTest", "BenchmarkSampleProtocolTest"):
+    assert (Path("tests")/(fixture+".java")).is_file()
+    assert "com.ollamapocket.app."+fixture in Path(".github/workflows/java-compile.yml").read_text()
+print("PASS: r024 code review, typed result, disclosure recovery and strict benchmark production wiring")

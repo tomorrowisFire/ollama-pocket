@@ -740,6 +740,7 @@ final class AutomationUi {
             if(row.condition)out.append(s(R.string.integration_outcome_true)).append(": ").append(branchTargetLabel(row.next))
                 .append(" / ").append(s(R.string.integration_outcome_false)).append(": ").append(branchTargetLabel(row.other));
             else out.append(branchTargetLabel(row.next));
+            if(row.structured)out.append(" · ").append(s(R.string.integration_result_gate));
         }
         return out.toString();
     }
@@ -761,6 +762,10 @@ final class AutomationUi {
         EditText prompt=formField(l,R.string.auto_step_prompt,"",2001,true);
         EditText expect=formField(l,R.string.auto_step_condition,"",201,false);
         CheckBox contains=draftCheck(l,R.string.auto_gate_contains,false);
+        CheckBox structured=draftCheck(l,R.string.integration_result_gate,false);
+        EditText rules=formField(l,R.string.integration_result_rules,"",WorkflowResultGate.MAX_CONTRACT_CHARS+1,true);
+        TextView rulesHelp=output(l);rulesHelp.setText(R.string.integration_result_rules_help);
+        Button example=button(l,R.string.integration_result_example,()->rules.setText(WorkflowResultGate.example()));
         CheckBox previous=draftCheck(l,R.string.integration_form_previous,false);
         BranchTargetField next=new BranchTargetField(l,R.string.integration_form_next);
         BranchTargetField other=new BranchTargetField(l,R.string.integration_form_false);
@@ -768,17 +773,23 @@ final class AutomationUi {
         int[] index={0};Button[] controls=new Button[4];
         Runnable toggle=()->{
             boolean c=condition.isChecked();
-            ((View)expect.getParent()).setVisibility(c?View.GONE:View.VISIBLE);
-            contains.setVisibility(c?View.GONE:View.VISIBLE);
+            boolean typed=!c&&structured.isChecked();
+            ((View)expect.getParent()).setVisibility(c||typed?View.GONE:View.VISIBLE);
+            contains.setVisibility(c||typed?View.GONE:View.VISIBLE);
+            structured.setVisibility(c?View.GONE:View.VISIBLE);
+            ((View)rules.getParent()).setVisibility(typed?View.VISIBLE:View.GONE);
+            rulesHelp.setVisibility(typed?View.VISIBLE:View.GONE);example.setVisibility(typed?View.VISIBLE:View.GONE);
             other.group.setVisibility(c?View.VISIBLE:View.GONE);
             next.caption(c?R.string.integration_form_true:R.string.integration_form_next);
         };
         condition.setOnCheckedChangeListener((view,checked)->toggle.run());
+        structured.setOnCheckedChangeListener((view,checked)->toggle.run());
         Runnable capture=()->{
             AutomationDraftForms.Row row=draft.rows.get(index[0]);
             draft.model=model.getText().toString();draft.digest=digest.getText().toString();draft.retain=retain.isChecked();
             row.id=node.getText().toString();row.prompt=prompt.getText().toString();row.condition=condition.isChecked();
-            row.expect=expect.getText().toString();row.contains=!row.condition&&contains.isChecked();
+            row.structured=!row.condition&&structured.isChecked();row.resultRules=rules.getText().toString();
+            row.expect=expect.getText().toString();row.contains=!row.condition&&!row.structured&&contains.isChecked();
             row.previous=previous.isChecked();row.next=next.value();row.other=other.value();
         };
         Runnable render=()->{
@@ -787,6 +798,7 @@ final class AutomationUi {
             ids.setText(branchDraftOverview(draft));
             node.setText(row.id);prompt.setText(row.prompt);condition.setChecked(row.condition);
             expect.setText(row.expect);contains.setChecked(row.contains);previous.setChecked(row.previous);
+            structured.setChecked(row.structured);rules.setText(row.resultRules);
             next.render(draft.targets(index[0]),row.next);other.render(draft.targets(index[0]),row.other);
             other.caption(R.string.integration_form_false);toggle.run();error.setText("");
             if(controls[0]!=null)controls[0].setEnabled(index[0]>0);
@@ -936,7 +948,10 @@ final class AutomationUi {
         }
     }
     private String branchBudget(BranchWorkflowRun.Definition value){
-        return owner.getString(R.string.integration_branch_budget,value.graph.maxPathNodes(),value.maxRequests(),value.maxOutputTokens());
+        String summary=owner.getString(R.string.integration_branch_budget,value.graph.maxPathNodes(),value.maxRequests(),value.maxOutputTokens());
+        for(BranchWorkflowRun.Task task:value.tasks.values())if(task.resultGate!=null)
+            return summary+"\n"+s(R.string.integration_result_review_notice);
+        return summary;
     }
     private String branchSummary(BranchWorkflowRun run,BranchWorkflowRun.Progress progress){
         WorkflowAttemptStore.Ledger value=progress.snapshot.value;
@@ -949,7 +964,10 @@ final class AutomationUi {
         if(value.cursor.nextNode!=null)text.append(s(R.string.integration_next_node)).append(": ").append(value.cursor.nextNode).append('\n');
         text.append(run.definition.retainOutputs?s(R.string.integration_retained_notice):s(R.string.integration_metadata_only)).append('\n');
         for(WorkflowAttemptStore.Attempt a:value.attempts){
-            text.append(a.node).append(" · ").append(branchOutcome(a.outcome)).append('\n');
+            BranchWorkflowRun.Task task=run.definition.tasks.get(a.node);
+            String outcome=task!=null&&task.resultGate!=null&&a.outcome==WorkflowAttemptStore.Outcome.VERIFIED?
+                s(R.string.integration_result_passed):branchOutcome(a.outcome);
+            text.append(a.node).append(" · ").append(outcome).append('\n');
             if(a.output!=null)text.append(s(R.string.integration_retained_output)).append(": ").append(a.output).append('\n');
         }
         if(!progress.lastAnswer.isEmpty()&&!java.util.Objects.equals(value.previousOutput(),progress.lastAnswer))

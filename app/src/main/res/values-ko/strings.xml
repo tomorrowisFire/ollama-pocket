@@ -1511,4 +1511,30 @@
     <string name="deep_session_size_large">검토 허용 크기를 초과한 파일 · 보존됨</string>
     <string name="deep_session_read_failed">선택한 세션을 읽거나 인증할 수 없습니다. 저장본은 그대로 유지됩니다.</string>
     <string name="deep_session_review_changed">검토한 저장본을 다시 인증하지 못했습니다. 목록에서 다시 선택하세요. 기존 저장본은 그대로 유지됩니다.</string>
+    <!-- r024 reviewed code copy, structured result checks and deep action sections. -->
+    <string name="code_review_open">복사본 검토·편집</string>
+    <string name="code_review_title">코드 복사본 검토</string>
+    <string name="code_review_notice">32,000자 이하의 임시 복사본을 편집합니다. 창을 닫거나 앱을 벗어나면 편집 내용이 사라집니다. 원래 답변은 유지됩니다. 내보내기 전에 변경 내용을 확인하세요. 코드는 실행하지 않습니다.</string>
+    <string name="code_review_draft">편집할 복사본</string>
+    <string name="code_review_check">변경 내용 확인</string>
+    <string name="code_review_reset">복사본 초기화</string>
+    <string name="code_review_export">검토한 복사본 내보내기</string>
+    <string name="code_review_pending">내보내기 전에 복사본을 확인하세요. 편집할 때마다 다시 확인해야 합니다.</string>
+    <string name="code_review_checking">복사본 확인 중…</string>
+    <string name="code_review_json_ok">JSON 문법과 검토 한도를 통과했습니다. 스키마와 프로그램 동작은 검증하지 않았습니다.</string>
+    <string name="code_review_json_bad">%1$d행 %2$d열 부근에서 JSON 문법 또는 검토 한도를 통과하지 못했습니다. 수정 후 다시 확인하세요.</string>
+    <string name="code_review_unchecked">코드를 실행하거나 정확성을 검증하지 않았습니다. 내보내기 전에 변경 내용을 검토하세요.</string>
+    <string name="code_review_limit">복사본에는 내용이 있는 올바른 텍스트를 32,000자 이하로 입력하세요.</string>
+    <string name="code_review_summary">%1$d자 · %2$d바이트</string>
+    <string name="integration_result_gate">구조화된 결과 검증</string>
+    <string name="integration_result_rules">결과 검증 조건</string>
+    <string name="integration_result_rules_help">JSON 필드 1~8개를 지정하세요. type은 string, boolean, number 중에서 선택합니다. 정확한 값은 equals, 숫자 범위는 min과 max로 지정하며 양 끝값도 포함합니다. 숫자 기준은 따옴표로 감싼 소수로 입력하세요. 소수점 아래 최대 9자리, 절댓값 최대 1,000,000,000,000입니다. 결과에 필드가 추가되거나 빠지면 실패합니다. 예시는 사용 전에 검토하세요. 실행 전에 각 범위의 최솟값으로 만든 간결한 표준 결과가 1,600자 이내인지 확인합니다.</string>
+    <string name="integration_result_example">예시 검증 조건 사용</string>
+    <string name="integration_result_review_notice">통과는 검토한 필드 조건을 충족했다는 뜻입니다. 사실 여부, 출처의 뒷받침, 외부 작업 완료를 검증하지 않습니다. 앱은 기준값이나 범위를 답변 지시에 자동으로 추가하지 않습니다.</string>
+    <string name="integration_result_passed">검토한 결과 조건 통과</string>
+    <string name="deep_actions_sessions">저장본 관리</string>
+    <string name="deep_actions_report">보고서 저장·공유</string>
+    <string name="deep_actions_dialogue">대화 저장·공유</string>
+    <string name="deep_actions_expand">%1$s 펼치기</string>
+    <string name="deep_actions_collapse">%1$s 접기</string>
 </resources>

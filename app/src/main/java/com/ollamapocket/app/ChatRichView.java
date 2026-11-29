@@ -58,6 +58,11 @@ final class ChatRichView {
         });
         return b;
     }
+    private static Button reviewCodeButton(Context c,String language,String original,float scale){
+        if(!(c instanceof MainActivity))return null;
+        Button b=action(c,R.string.code_review_open,scale,null);
+        b.setOnClickListener(v->CodeArtifactReviewUi.open((MainActivity)c,v,language,original));return b;
+    }
     private static void section(Context c,LinearLayout root,String title,int button,String original,View content,int ink,int surface,float scale){
         section(c,root,title,button,original,content,ink,surface,scale,new Button[0]);
     }
@@ -146,6 +151,7 @@ final class ChatRichView {
                 section(c,root,c.getString(R.string.chat_code_block)+(b.language.isEmpty()?"":" · "+b.language)+
                         " · "+c.getString(R.string.chat_code_line_count,ChatBlocks.codeLineCount(b.body)),
                     R.string.chat_copy_code,b.body,holder,ink,surface,scale,wrap,numbers,
+                    reviewCodeButton(c,b.language,b.body,scale),
                     exportButton(c,R.string.artifact_save_code,scale,ArtifactFileExport.Format.CODE,()->b.body));
             }else if(b.kind==ChatBlocks.Kind.TABLE){
                 TableLayout table=new TableLayout(c);

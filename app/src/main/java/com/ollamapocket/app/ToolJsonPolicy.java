@@ -29,6 +29,20 @@ final class ToolJsonPolicy {
         if(maxChars<1||maxChars>2_000_000)throw new IllegalArgumentException("Cloud JSON limit");
         requireObject(raw,maxChars,32,250_000);
     }
+    /** Offline artifact review accepts one JSON value, with its own limits. No tool admission change. */
+    static final int MAX_ARTIFACT_CHARS=32000;
+    static final class ArtifactSyntaxFailure extends IllegalArgumentException {
+        final int offset;
+        private ArtifactSyntaxFailure(int offset){super("Invalid artifact JSON near "+offset);this.offset=offset;}
+    }
+    static void requireArtifactValue(String raw) {
+        if(raw==null||raw.length()>MAX_ARTIFACT_CHARS)throw new IllegalArgumentException("Artifact JSON size");
+        Parser p=new Parser(raw,16,8192);
+        try{
+            p.space();p.value(0);p.space();
+            if(p.pos!=raw.length())throw p.invalid();
+        }catch(IllegalArgumentException invalid){throw new ArtifactSyntaxFailure(p.pos);}
+    }
     private static void requireObject(String raw,int maxChars,int maxDepth,int maxNodes) {
         if (raw == null || raw.length() > maxChars) throw new IllegalArgumentException("Tool JSON size");
         Parser p = new Parser(raw,maxDepth,maxNodes);

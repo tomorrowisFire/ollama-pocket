@@ -556,6 +556,7 @@ public final class MainActivity extends Activity {
         }
     }
     @Override protected void onPause() {
+        CodeArtifactReviewUi.cancel(this);
         foreground=false;closeWorkbench();
         if(artifactExportReview!=null){artifactExportReview.dismiss();artifactExportReview=null;}
         VoiceModelsUi.cancel(this);
@@ -587,6 +588,7 @@ public final class MainActivity extends Activity {
         super.onLowMemory();searchCache.clear();
     }
     @Override protected void onDestroy() {
+        CodeArtifactReviewUi.cancel(this);
         artifactExportPending=null;
         visionPickerPending=false;pendingVisionUri=null;pendingDeepBatch=null;
         closeWorkbench();saveLocalDraft();

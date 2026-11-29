@@ -1511,4 +1511,30 @@
     <string name="deep_session_size_large">文件超过审查大小限制，已保留</string>
     <string name="deep_session_read_failed">无法读取或认证所选会话。已保存的副本保持不变。</string>
     <string name="deep_session_review_changed">无法重新验证已确认的保存副本。请重新选择。现有保存副本保持不变。</string>
+    <!-- r024 reviewed code copy, structured result checks and deep action sections. -->
+    <string name="code_review_open">检查并编辑副本</string>
+    <string name="code_review_title">检查代码副本</string>
+    <string name="code_review_notice">编辑不超过32,000个字符的临时副本。关闭此窗口或离开应用会丢弃编辑内容。原始回答保持不变。导出前请检查更改。此处不会执行代码。</string>
+    <string name="code_review_draft">可编辑副本</string>
+    <string name="code_review_check">检查更改</string>
+    <string name="code_review_reset">重置副本</string>
+    <string name="code_review_export">导出已检查的副本</string>
+    <string name="code_review_pending">导出前请检查副本。每次编辑后都需要重新检查。</string>
+    <string name="code_review_checking">正在检查副本…</string>
+    <string name="code_review_json_ok">JSON语法和检查限制已通过。尚未验证架构或程序行为。</string>
+    <string name="code_review_json_bad">第%1$d行第%2$d列附近未通过JSON语法或检查限制。请修正后重新检查。</string>
+    <string name="code_review_unchecked">尚未执行代码或验证其正确性。导出前请检查更改。</string>
+    <string name="code_review_limit">请输入非空的有效文本，且不超过32,000个字符。</string>
+    <string name="code_review_summary">%1$d个字符 · %2$d字节</string>
+    <string name="integration_result_gate">验证结构化结果</string>
+    <string name="integration_result_rules">结果验证条件</string>
+    <string name="integration_result_rules_help">指定1至8个JSON字段。type可为string、boolean或number。精确值使用equals，包含边界的数字范围使用min和max。数字条件须以带引号的小数填写，最多9位小数，绝对值不超过1,000,000,000,000。结果多出或缺少字段均不通过。使用示例前请先检查。 执行前会检查使用各范围下限值构成的紧凑标准结果是否在1,600个字符以内。</string>
+    <string name="integration_result_example">使用示例验证条件</string>
+    <string name="integration_result_review_notice">通过仅表示满足已检查的字段条件，并不验证事实、来源依据或外部操作是否完成。应用不会自动将预期值或范围加入回答指令。</string>
+    <string name="integration_result_passed">已通过审阅的结果条件</string>
+    <string name="deep_actions_sessions">已保存的会话</string>
+    <string name="deep_actions_report">报告保存与分享</string>
+    <string name="deep_actions_dialogue">对话保存与分享</string>
+    <string name="deep_actions_expand">展开%1$s</string>
+    <string name="deep_actions_collapse">收起%1$s</string>
 </resources>
