@@ -15,9 +15,10 @@ MODEL = "onhand-synthetic-stories:latest"
 def require(flag, reason):
     if not flag: raise ValueError(reason)
 
-def delete_fixture_only(serial, qa, verify):
+def delete_fixture_only(serial, qa, verify, outcome):
     verify(serial)
     inventory,state=qa.local_inventory(serial)
+    outcome["before_singleton"]=inventory=={MODEL}
     require(inventory=={MODEL},"unexpected inventory before synthetic fixture removal")
     forward=q.adb("-s",serial,"forward","tcp:0","tcp:11434")
     require(re.fullmatch(r"[0-9]{4,5}",forward) and 1024<=int(forward)<65536,"invalid emulator forward")
@@ -26,11 +27,13 @@ def delete_fixture_only(serial, qa, verify):
         payload=json.dumps({"model":MODEL},separators=(",",":"))
         conn.request("DELETE","/api/delete",body=payload,headers={"Content-Type":"application/json","Connection":"close"})
         response=conn.getresponse()
-        require(response.status==200 and len(response.read(1025))<=1024,"fixture removal was not confirmed")
+        outcome["delete_http"]=response.status
+        require(response.status in (200,204) and len(response.read(1025))<=1024,"fixture removal was not confirmed")
     finally:
         conn.close()
         q.adb("-s",serial,"forward","--remove","tcp:"+forward)
     inventory,state=qa.local_inventory(serial)
+    outcome["validated_empty_inventory"]=inventory==set()
     require(inventory==set(),"same disposable engine must expose a valid now-empty inventory")
 
 def verify_stale_preview(serial,out,home,qa,verify):
@@ -47,16 +50,24 @@ def verify_stale_preview(serial,out,home,qa,verify):
     try:
         require(qa.composer(home) and qa.own_text(home,MODEL),"expected real selected model header and old draft scope")
         receipt["steps"].append("actual app had selected sole synthetic model before fixture removal")
-        stage="remove_only_synthetic_fixture_and_refresh"
+        stage="remove_exact_synthetic_fixture"
         # Mutates only the unique fixture intentionally created in this one disposable guest.
-        delete_fixture_only(serial,qa,verify)
-        choose(home,"Open chat history and menu")
-        drawer=seen(lambda ns:qa.only_control(ns,"Models") is not None)
-        require(drawer is not None,"actual Models navigation missing")
-        choose(drawer,"Models")
+        receipt["delete_probe"]={}
+        delete_fixture_only(serial,qa,verify,receipt["delete_probe"])
+        stage="actual_navigation_to_models"
+        # In the real Home, after fresh empty state it may expose a Models heading. Otherwise use drawer.
+        if qa.only_control(home,"Models") is not None:
+            choose(home,"Models")
+        else:
+            choose(home,"Open chat history and menu")
+            drawer=seen(lambda ns:qa.only_control(ns,"Models") is not None)
+            require(drawer is not None,"actual Models navigation missing")
+            choose(drawer,"Models")
+        stage="actual_model_refresh"
         screen=seen(lambda ns:qa.only_control(ns,"Refresh") is not None)
         require(screen is not None,"actual Models refresh missing")
         choose(screen,"Refresh")
+        stage="visible_zero_and_return"
         empty=seen(lambda ns:qa.own_text(ns,"Installed models · 0") and qa.only_control(ns,qa.APP_HOME))
         require(empty is not None,"verified empty installed inventory not displayed in app")
         choose(empty,qa.APP_HOME)

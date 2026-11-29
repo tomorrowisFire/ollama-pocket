@@ -28,9 +28,13 @@ def verify_ocr(serial,home,fixtures,qa,verify):
         direct=qa.only_control(nodes,label)
         if direct is not None:return direct
         owned=[n for n in nodes if n.get("package")==q.PACKAGE]
-        candidates=[n for n in owned if n.get("text")==label and n.get("enabled")=="true"]
+        candidates=[n for n in owned if n.get("enabled")=="true" and label.casefold() in
+                    (n.get("text","").casefold(),n.get("content-desc","").casefold())]
         if len(candidates)!=1:return None
-        exact=candidates[0];parent={child:node for node in owned for child in node if child.tag=="node"}
+        exact=candidates[0]
+        own=qa.rect_of(exact)
+        if own and exact.get("clickable")=="true":return ((own[0]+own[2])//2,(own[1]+own[3])//2)
+        parent={child:node for node in owned for child in node if child.tag=="node"}
         container=parent.get(exact)
         for _ in range(3):
             if container is None:return None
@@ -56,13 +60,16 @@ def verify_ocr(serial,home,fixtures,qa,verify):
             q.adb("-s",serial,"push",str(f),remote)
             check=q.adb("-s",serial,"shell","sha256sum",remote).split()
             require(check and check[0]==digest,"guest input mismatch")
-            stage="actual_ocr_menu"
+            stage="attach_control"
             control(home,"Attach file")
+            stage="ocr_menu_row"
             menu=seen(lambda nodes:exact_point(nodes,OCR_MENU) is not None)
-            require(menu is not None,"OCR menu was absent")
+            require(menu is not None,"ocr_menu_not_selectable")
+            result["cases"][kind]["ocr_menu_row"]=True
             control(menu,OCR_MENU)
+            stage="ocr_config_pick_control"
             dialog=seen(lambda nodes:exact_point(nodes,OCR_PICK) is not None)
-            require(dialog is not None,"OCR configuration missing")
+            require(dialog is not None,"ocr_config_pick_not_selectable")
             stage="actual_ocr_page"
             if kind=="image_pdf":
                 candidates=[n for n in dialog if n.get("package")==q.PACKAGE and n.get("class")=="android.widget.EditText" and n.get("text")=="1" and n.get("enabled")=="true"]
@@ -91,7 +98,16 @@ def verify_ocr(serial,home,fixtures,qa,verify):
             result["cases"][kind]={"status":"PASS","fixture_sha256":digest,
                 "matched_synthetic_text":True,"omitted_unselected_page":kind=="image_pdf","original_chat_unchanged":True}
         except (ValueError,OSError,IndexError,subprocess.SubprocessError,ET.ParseError) as e:
-            result["cases"][kind]={"status":"BLOCKED","failure_stage":stage,"reason":type(e).__name__}
+            result["cases"][kind].update(status="BLOCKED",failure_stage=stage,reason=type(e).__name__)
+            try:
+                ns=qa.ui_nodes(serial)
+                labels=[n.get("text","").casefold() for n in ns if n.get("package")==q.PACKAGE]
+                check={"attach_title":"Attach file","text_range":"Text / Office / PDF text","ocr_item":OCR_MENU,
+                       "ocr_pick":OCR_PICK,"ocr_preview":"Preview extracted text","ocr_denied":"OCR could not complete.",
+                       "model_needed":"Install a model from the Models page first."}
+                result["cases"][kind]["bounds_only"]={k:any(v.casefold() in t for t in labels) for k,v in check.items()}
+            except (ValueError,OSError,subprocess.SubprocessError,ET.ParseError):
+                pass
             home=None
     if all(x["status"]=="PASS" for x in result["cases"].values()):result["status"]="PASS"
     return result,home
