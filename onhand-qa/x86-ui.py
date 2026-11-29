@@ -20,26 +20,56 @@ def verify(serial):
     assert guest("getprop","ro.product.cpu.abi")=="x86_64"
     assert [guest("settings","get","global",k) for k in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"]
 
-def saved_answer(serial):
-    # Only read this disposable app's private preferences and never persist/print text.
-    for name in ("MainActivity.xml",):
-        try:
-            raw=q.adb("-s",serial,"exec-out","run-as",q.PACKAGE,"cat","shared_prefs/"+name,binary=True,timeout=7)
-        except Exception:
-            continue
-        if len(raw)>200000 or b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
-            raise ValueError("unexpected preferences size or DTD")
-        matched=[]
-        for node in ET.fromstring(raw).iter("string"):
-            if not re.fullmatch(r"chat_v4_"+re.escape(MODEL)+r"_[0-9]{1,20}",node.get("name","")):continue
-            data=json.loads(node.text)
-            if not isinstance(data,list) or len(data)!=2:continue
-            if (data[0].get("role"),data[0].get("content"))!=("user",PROMPT):continue
-            if data[1].get("role")!="assistant":continue
-            text=data[1].get("content")
-            if isinstance(text,str) and text.strip() and 0<len(text)<=20000:matched.append(text)
-        if len(matched)==1:return matched[0]
-    return None
+def read_synthetic_preferences(serial,diagnostics):
+    # DEBUG APK on the exact disposable offline Android guest only. Never save raw results.
+    verify(serial)
+    name="shared_prefs/MainActivity.xml"
+    cap=200000
+    def bounded(*command):
+        proc=subprocess.run(["adb","-s",serial,"exec-out","run-as",q.PACKAGE,*command],
+                            capture_output=True,check=True,timeout=8)
+        if len(proc.stdout)>cap or proc.stderr:raise ValueError("unexpected preferences stream")
+        return proc.stdout
+    try: raw=bounded("head","-c",str(cap+1),name)
+    except (OSError,subprocess.SubprocessError):
+        diagnostics["preference_format"]="not_observable"
+        return None
+    if raw.startswith(b"ABX\x00"):
+        diagnostics["preference_format"]="android_binary_xml"
+        # Platform converter: output to stdout only, with no in-place flag or application write.
+        converted=subprocess.run(["adb","-s",serial,"shell","-T","/system/bin/abx2xml","-","-"],
+                                 input=raw,capture_output=True,check=True,timeout=8)
+        if len(converted.stdout)>cap or converted.stderr:raise ValueError("unexpected converted preferences stream")
+        raw=converted.stdout
+    elif raw.lstrip().startswith((b"<?xml",b"<map")):
+        diagnostics["preference_format"]="text_xml"
+    else:
+        diagnostics["preference_format"]="pending_or_non_xml"
+        return None
+    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        raise ValueError("unsupported DTD")
+    try:
+        doc=ET.fromstring(raw)
+    except ET.ParseError:
+        diagnostics["preference_parse"]="not_ready"
+        return None
+    if doc.tag!="map":raise ValueError("unexpected preferences root")
+    diagnostics["preference_parse"]="map_ok"
+    return doc
+
+def saved_answer(serial,diagnostics):
+    root=read_synthetic_preferences(serial,diagnostics)
+    if root is None:return None
+    matched=[]
+    for node in root.iter("string"):
+        if not re.fullmatch(r"chat_v4_"+re.escape(MODEL)+r"_[0-9]{1,20}",node.get("name","")):continue
+        data=json.loads(node.text)
+        if not isinstance(data,list) or len(data)!=2 or not all(isinstance(m,dict) for m in data):continue
+        if (data[0].get("role"),data[0].get("content"))!=("user",PROMPT):continue
+        if data[1].get("role")!="assistant":continue
+        answer=data[1].get("content")
+        if isinstance(answer,str) and answer.strip() and len(answer)<=20000:matched.append(answer)
+    return matched[0] if len(matched)==1 else None
 
 def begin(serial, out, target, apk_dir):
     receipt={"status":"BLOCKED","steps":[],"scope":"Exact signed app UI with a synthetic same-source x86 QA daemon, not app-owned ARM native validation",**qa.bind(target)}
@@ -103,11 +133,13 @@ def begin(serial, out, target, apk_dir):
         typed,_=qa.wait_ui(serial,lambda ns:qa.composer(ns,PROMPT) is not None and qa.only_control(ns,"Send") is not None)
         if typed is None:raise ValueError("actual compose or send control missing")
         qa.tap(serial,qa.only_control(typed,"Send"))
+        receipt["steps"].append("typed exact synthetic prompt and actuated actual Send control")
+        observations=receipt["storage_observations"]={}
         stage="actual_saved_response"
         deadline=time.monotonic()+95
         answer=None
         while time.monotonic()<deadline:
-            answer=saved_answer(serial)
+            answer=saved_answer(serial,observations)
             if answer:break
             time.sleep(2)
         if not answer:raise ValueError("app did not persist a genuine local reply")
@@ -123,7 +155,7 @@ def begin(serial, out, target, apk_dir):
         q.adb("-s",serial,"shell","am","force-stop",q.PACKAGE)
         if q.launch_explicit(serial)["status"]!="PASS":raise ValueError("cold relaunch failed")
         again,_=qa.wait_ui(serial,visible_reply,tries=8)
-        if again is None or saved_answer(serial)!=answer:raise ValueError("local response not retained after cold start")
+        if again is None or saved_answer(serial,observations)!=answer:raise ValueError("local response not retained after cold start")
         receipt["steps"].append("same reply retained in app UI and local storage after actual restart")
         receipt["status"]="PASS"
     except (AssertionError,OSError,ValueError,ET.ParseError,KeyError,TypeError,subprocess.SubprocessError) as exc:
