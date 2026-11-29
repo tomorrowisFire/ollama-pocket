@@ -52,6 +52,14 @@ public final class DeepSessionCheckpointCatalogTest {
             try(FileChannel ch=FileChannel.open(root.resolve("checkpoint.lock"),StandardOpenOption.WRITE);FileLock lock=ch.lock()){
                 reject(catalog::list);reject(catalog::entries);reject(()->catalog.inspect(A));reject(()->catalog.discardReviewed(renewed));
             }
+            Thread.currentThread().interrupt();
+            try{
+                try{catalog.discardReviewed(empty);throw new AssertionError("Cancelled empty-file discard");}
+                catch(java.io.InterruptedIOException cancelled){check(Thread.currentThread().isInterrupted());}
+                try{catalog.discardReviewed(renewed);throw new AssertionError("Cancelled reviewed discard");}
+                catch(java.io.InterruptedIOException cancelled){check(Thread.currentThread().isInterrupted());}
+            }finally{Thread.interrupted();}
+            check(Files.exists(a)&&Files.exists(b)&&Files.size(b)==0);
             catalog.discardReviewed(renewed);check(!Files.exists(a)&&Files.exists(b));
             reject(()->catalog.discardReviewed(renewed));
             catalog.discardReviewed(empty);check(catalog.list().isEmpty());

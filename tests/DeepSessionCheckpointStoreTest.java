@@ -99,6 +99,17 @@ public final class DeepSessionCheckpointStoreTest {
             reject(()->reopened.write(first,new byte[0]));
             reject(()->reopened.write(first,new byte[DeepSessionCheckpointCipher.MAX_PLAIN_BYTES+1]));
             check(Arrays.equals(one,reopened.read().payload()));
+            // An interrupted reviewed mutation must not publish or delete the checkpoint.
+            byte[] preCancel=Files.readAllBytes(file);
+            Thread.currentThread().interrupt();
+            try{
+                try{reopened.write(first,two);throw new AssertionError("Cancelled save");}
+                catch(java.io.InterruptedIOException cancelled){check(Thread.currentThread().isInterrupted());}
+                try{reopened.delete(first);throw new AssertionError("Cancelled delete");}
+                catch(java.io.InterruptedIOException cancelled){check(Thread.currentThread().isInterrupted());}
+            }finally{Thread.interrupted();}
+            check(Arrays.equals(preCancel,Files.readAllBytes(file)));
+            check(Arrays.equals(first,reopened.read().revision()));
             byte[] next=reopened.write(first,two);
             check(!Arrays.equals(first,next));check(Arrays.equals(two,store.read().payload()));
             reject(()->store.verifyReviewed(first));

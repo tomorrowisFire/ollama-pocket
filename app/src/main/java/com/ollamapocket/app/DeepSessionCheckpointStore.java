@@ -37,16 +37,21 @@ final class DeepSessionCheckpointStore {
         if(!Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)||!root.toFile().getCanonicalFile().equals(root.toFile()))
             throw new IOException("Invalid checkpoint directory");
     }
+    static void checkInterrupted()throws java.io.InterruptedIOException{
+        if(Thread.currentThread().isInterrupted())
+            throw new java.io.InterruptedIOException("Checkpoint operation cancelled before publication");
+    }
     private interface Operation<T>{T run()throws Exception;}
     private <T>T locked(Operation<T> operation)throws Exception{
+        checkInterrupted();
         synchronized(LOCK){
-            checkRoot();
+            checkInterrupted();checkRoot();
             try(FileChannel channel=FileChannel.open(lockFile,StandardOpenOption.CREATE,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)){
                 if(!Files.isRegularFile(lockFile,LinkOption.NOFOLLOW_LINKS))throw new IOException("Invalid checkpoint lock");
                 FileLock lock;
                 try{lock=channel.tryLock();}catch(OverlappingFileLockException e){throw new IOException("Checkpoint busy",e);}
                 if(lock==null)throw new IOException("Checkpoint busy");
-                try(FileLock held=lock){return operation.run();}
+                try(FileLock held=lock){checkInterrupted();return operation.run();}
             }
         }
     }
@@ -111,12 +116,19 @@ final class DeepSessionCheckpointStore {
     }
     /** Never truncate the committed file. No non-atomic fallback. On an uncertain post-move error, reread before retrying. */
     byte[] write(byte[] expected,byte[] payload)throws Exception{
+        checkInterrupted();
         byte[] revision=revisionCopy(expected);
-        return locked(()->{
+        if(payload==null||payload.length<1||payload.length>DeepSessionCheckpointCipher.MAX_PLAIN_BYTES)
+            throw new IllegalArgumentException("Checkpoint payload");
+        // Capture the admitted bytes before waiting for the storage monitor.
+        // The caller may reuse its buffer after admission; never seal that later state.
+        byte[] snapshot=payload.clone();
+        try{return locked(()->{
             requireRevision(revision);
             if(revision==null)requireCreateCapacity();
             else requireStagingCapacity();
-            byte[] sealed=DeepSessionCheckpointCipher.seal(key,workspace,payload);
+            checkInterrupted();
+            byte[] sealed=DeepSessionCheckpointCipher.seal(key,workspace,snapshot);
             byte[] wanted=digest(sealed);
             Path temp=Files.createTempFile(root,"checkpoint-",".tmp");
             try{
@@ -125,16 +137,19 @@ final class DeepSessionCheckpointStore {
                     while(data.hasRemaining())if(ch.write(data)<=0)throw new IOException("Checkpoint short write");
                     ch.force(true);
                 }
+                // The atomic move is the publication boundary. Once it runs, cancellation
+                // cannot imply rollback; existing uncertain-save inspection remains authoritative.
+                checkInterrupted();
                 Files.move(temp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
                 byte[] actual=readSealed();
                 if(actual==null||!MessageDigest.isEqual(wanted,digest(actual)))throw new IOException("Checkpoint readback uncertain");
                 return wanted;
             }finally{Files.deleteIfExists(temp);}
-        });
+        });}finally{Arrays.fill(snapshot,(byte)0);}
     }
     void delete(byte[] expected)throws Exception{
         byte[] revision=revisionCopy(expected);
         if(revision==null)throw new IllegalArgumentException("Review required for deletion");
-        locked(()->{requireRevision(revision);Files.delete(file);return null;});
+        locked(()->{requireRevision(revision);checkInterrupted();Files.delete(file);return null;});
     }
 }
