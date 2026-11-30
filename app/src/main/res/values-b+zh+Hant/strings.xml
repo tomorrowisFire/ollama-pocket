@@ -1115,6 +1115,7 @@
     <string name="knowledge_generate">產生本機回答</string>
     <string name="knowledge_citation_notice">AI 回答：引用 ID 僅表示已提供摘錄，不證明主張、事實或 OCR 的準確性。</string>
     <string name="knowledge_citation_ids">已知引用 ID：%1$s · 未知 ID：%2$s</string>
+    <string name="knowledge_no_matched_citation">沒有引用與已審閱的摘錄相符。採納此回答前，請先核對摘錄。</string>
     <string name="resource_title">推論建議</string>
     <string name="resource_snapshot">唯讀快照：目前取樣的記憶體與快取的已安裝模型資訊。不執行推論、下載或變更設定。估算不保證載入成功或品質。</string>
     <string name="resource_model">所選標籤：%1$s · 量化：%2$s</string>

@@ -1115,6 +1115,7 @@
     <string name="knowledge_generate">生成本地回答</string>
     <string name="knowledge_citation_notice">AI 回答：引用 ID 仅表示已提供摘录，不证明主张、事实或 OCR 的准确性。</string>
     <string name="knowledge_citation_ids">已知引用 ID：%1$s · 未知 ID：%2$s</string>
+    <string name="knowledge_no_matched_citation">没有引用与已审阅的摘录相符。采纳此回答前，请先核对摘录。</string>
     <string name="resource_title">推理建议</string>
     <string name="resource_snapshot">只读快照：当前采样的内存及缓存的已安装模型信息。不执行推理、下载或更改设置。估算不保证加载成功或质量。</string>
     <string name="resource_model">所选标签：%1$s · 量化：%2$s</string>

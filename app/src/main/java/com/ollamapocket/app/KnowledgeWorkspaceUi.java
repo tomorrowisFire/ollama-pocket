@@ -304,7 +304,10 @@ final class KnowledgeWorkspaceUi {
         reset();label(s(R.string.knowledge_citation_notice),false);label(s(R.string.model_label)+": "+answerModel,false);
         String citations=s(R.string.knowledge_citation_ids,answer.known.isEmpty()?"—":String.join(", ",answer.known),
             answer.unknown.isEmpty()?"—":String.join(", ",answer.unknown));
-        readText(R.string.workspace_read_answer,s(R.string.knowledge_citation_notice)+"\n"+s(R.string.model_label)+": "+answerModel+"\n"+answer.text+"\n"+citations);
+        String evidenceHint=answer.known.isEmpty()?s(R.string.knowledge_no_matched_citation):"";
+        if(!evidenceHint.isEmpty())label(evidenceHint,false);
+        readText(R.string.workspace_read_answer,s(R.string.knowledge_citation_notice)+"\n"+s(R.string.model_label)+": "+answerModel+
+            "\n"+(evidenceHint.isEmpty()?"":evidenceHint+"\n")+answer.text+"\n"+citations);
         label(answer.text,true);label(citations,false);
         evidence(plan);button(R.string.project_back,()->answerEditor(plan.query,plan.question));button(R.string.close,this::pause);
     }

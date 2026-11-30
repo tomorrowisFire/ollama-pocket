@@ -1115,6 +1115,7 @@
     <string name="knowledge_generate">Generate local answer</string>
     <string name="knowledge_citation_notice">AI answer: citation IDs indicate only that an excerpt was supplied. They do not prove a claim, factual accuracy, or OCR accuracy.</string>
     <string name="knowledge_citation_ids">Known citation IDs: %1$s · Unknown IDs: %2$s</string>
+    <string name="knowledge_no_matched_citation">No citation matched a reviewed excerpt. Check the excerpts before relying on this answer.</string>
     <string name="resource_title">Inference advisor</string>
     <string name="resource_snapshot">Read-only snapshot: sampled RAM and cached installed model metadata. No inference, download, or settings change. Estimates are not a guarantee of loading or quality.</string>
     <string name="resource_model">Selected tag: %1$s · Quantization: %2$s</string>

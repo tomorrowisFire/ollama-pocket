@@ -1115,6 +1115,7 @@
     <string name="knowledge_generate">로컬 답변 생성</string>
     <string name="knowledge_citation_notice">AI 답변: 인용 ID는 발췌문 제공 여부만 나타냅니다. 주장이나 사실·OCR 정확성을 검증하지 않습니다.</string>
     <string name="knowledge_citation_ids">일치 인용 ID: %1$s · 미확인 ID: %2$s</string>
+    <string name="knowledge_no_matched_citation">검토한 발췌문과 일치하는 인용이 없습니다. 답변을 사용하기 전에 발췌문을 직접 확인하세요.</string>
     <string name="resource_title">추론 추천 분석</string>
     <string name="resource_snapshot">읽기 전용 현황: 현재 샘플링한 RAM과 캐시된 설치 모델 정보입니다. 추론·다운로드·설정 변경 없이 확인합니다. 추정치는 로딩 및 품질을 보장하지 않습니다.</string>
     <string name="resource_model">선택 태그: %1$s · 양자화: %2$s</string>

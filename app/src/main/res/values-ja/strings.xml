@@ -1115,6 +1115,7 @@
     <string name="knowledge_generate">ローカル回答を生成</string>
     <string name="knowledge_citation_notice">AI 回答: 引用 ID は抜粋が提供されたことだけを示します。主張、事実、OCR の正確さは証明しません。</string>
     <string name="knowledge_citation_ids">一致する引用 ID: %1$s · 不明な ID: %2$s</string>
+    <string name="knowledge_no_matched_citation">確認した抜粋と一致する引用がありません。回答を利用する前に抜粋を確認してください。</string>
     <string name="resource_title">推論アドバイザー</string>
     <string name="resource_snapshot">読み取り専用のスナップショットです。現在のRAMとキャッシュ済みのインストール情報を表示します。推論・ダウンロード・設定変更は行いません。推定値は読み込みや品質を保証しません。</string>
     <string name="resource_model">選択タグ：%1$s · 量子化：%2$s</string>
