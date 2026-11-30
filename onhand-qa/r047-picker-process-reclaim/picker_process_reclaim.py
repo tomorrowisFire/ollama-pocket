@@ -145,22 +145,33 @@ def probe():
         old_view();n,first=review(V1)
         need(no_local_file(first),"unexpected_file_before_picker")
         # Do not force-stop or manually relaunch: either would cancel the outstanding picker route.
-        original_pid=sh("pidof",q.PACKAGE)
-        need(bool(re.fullmatch(r"\d{1,7}",original_pid)),"original_pid_unavailable")
+        def target_pid():
+            result=subprocess.run(["adb","-s",S,"shell","pidof",q.PACKAGE],
+                                  capture_output=True,timeout=10,check=False)
+            if result.returncode==1 and not result.stdout.strip() and not result.stderr.strip():
+                return None
+            value=result.stdout.decode("ascii","replace").strip()
+            need(result.returncode==0 and not result.stderr.strip() and bool(re.fullmatch(r"\d{1,7}",value)),
+                 "target_pid_probe_failed")
+            return value
+        original_pid=target_pid()
+        need(original_pid is not None,"original_pid_unavailable")
         ns=local_choice(n,first)
+        phase="android_background_kill_command"
         sh("am","kill","--user","0",q.PACKAGE)
+        phase="observe_pending_after_android_pid_loss"
         for _ in range(12):
-            if not sh("pidof",q.PACKAGE):break
+            if target_pid() is None:break
             time.sleep(.5)
         else:raise ValueError("android_did_not_reclaim_background_process")
         ns=seen(lambda a:local_downloads_picker(a,first),"pending_picker_not_preserved")
-        need(not sh("pidof",q.PACKAGE),"guest_process_restarted_before_confirmation")
+        need(target_pid() is None,"guest_process_restarted_before_confirmation")
         r["caller_process_absent_before_confirmation"]=True
         qa.tap(S,doc_control(ns,"Save") or doc_control(ns,"SAVE"))
         n=seen(lambda z:qa.only_control(z,"Chat tools") and not any(a.get("package") in DOCS for a in z),
                "recreated_caller_not_visible_after_confirmation")
-        new_pid=sh("pidof",q.PACKAGE)
-        need(bool(re.fullmatch(r"\d{1,7}",new_pid)) and new_pid!=original_pid,"distinct_new_process_not_witnessed")
+        new_pid=target_pid()
+        need(new_pid is not None and new_pid!=original_pid,"distinct_new_process_not_witnessed")
         r["new_caller_process_after_confirmation"]=True
         r["expired_message_visible"]=qa.own_text(n,"Export request expired or destination is invalid. Select the artifact again.") is True
         expected=hashlib.sha256(V1.encode()).hexdigest()
