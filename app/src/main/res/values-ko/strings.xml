@@ -1512,4 +1512,5 @@
     <string name="deep_session_size_large">검토 허용 크기를 초과한 파일 · 보존됨</string>
     <string name="deep_session_read_failed">선택한 세션을 읽거나 인증할 수 없습니다. 저장본은 그대로 유지됩니다.</string>
     <string name="deep_session_review_changed">검토한 저장본을 다시 인증하지 못했습니다. 목록에서 다시 선택하세요. 기존 저장본은 그대로 유지됩니다.</string>
+    <string name="reviewed_input_context_full">선택한 모델이 검토한 입력을 한 번에 모두 읽을 수 없어 답변을 완료하지 않았습니다. 입력을 줄이거나 더 긴 입력을 읽을 수 있는 모델을 사용하세요.</string>
 </resources>

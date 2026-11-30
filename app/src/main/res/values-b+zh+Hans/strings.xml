@@ -1512,4 +1512,5 @@
     <string name="deep_session_size_large">文件超过审查大小限制，已保留</string>
     <string name="deep_session_read_failed">无法读取或认证所选会话。已保存的副本保持不变。</string>
     <string name="deep_session_review_changed">无法重新验证已确认的保存副本。请重新选择。现有保存副本保持不变。</string>
+    <string name="reviewed_input_context_full">所选模型无法一次读取全部已审核的输入，因此没有完成回答。请缩短输入，或使用能一次读取更多内容的模型。</string>
 </resources>

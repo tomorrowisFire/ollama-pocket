@@ -1512,4 +1512,5 @@
     <string name="deep_session_size_large">File above the review limit; preserved</string>
     <string name="deep_session_read_failed">Cannot read or authenticate the selected session. Its stored copy is preserved.</string>
     <string name="deep_session_review_changed">The reviewed saved copy could not be revalidated. Select it again. Existing saved copies are preserved.</string>
+    <string name="reviewed_input_context_full">This model cannot read the full reviewed input. No answer was completed. Shorten the input or use a model that can read more text at once.</string>
 </resources>

@@ -1,3 +1,0 @@
-<resources>
-    <string name="reviewed_input_context_full">선택한 모델이 검토한 입력을 한 번에 모두 읽을 수 없어 답변을 완료하지 않았습니다. 입력을 줄이거나 더 긴 입력을 읽을 수 있는 모델을 사용하세요.</string>
-</resources>

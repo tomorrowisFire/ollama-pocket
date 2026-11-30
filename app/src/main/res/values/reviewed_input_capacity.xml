@@ -1,3 +1,0 @@
-<resources>
-    <string name="reviewed_input_context_full">This model cannot read the full reviewed input. No answer was completed. Shorten the input or use a model that can read more text at once.</string>
-</resources>

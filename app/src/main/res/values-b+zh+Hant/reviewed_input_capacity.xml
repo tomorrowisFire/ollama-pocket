@@ -1,3 +1,0 @@
-<resources>
-    <string name="reviewed_input_context_full">所選模型無法一次讀取全部已審閱的輸入，因此未完成回答。請縮短輸入，或改用能一次讀取更多內容的模型。</string>
-</resources>
