@@ -13,6 +13,7 @@ APP="8d55b1ae0685f84dee0002ba79afa3abc7bd5da2"
 SCOPE="Owned R055 Android Korean Knowledge localization, guidance and restart; no batch or paid flow."
 SCREEN="개인 지식 DB"
 TOOLS="채팅 도구"
+KO_HOME="OnHand AI · 홈으로"
 CARD=SCREEN+" · 개인 자료를 검색하고 근거가 연결된 답변을 검토합니다."
 NOTICE="AI 답변: 인용 ID는 발췌문 제공 여부만 나타냅니다. 주장이나 사실·OCR 정확성을 검증하지 않습니다."
 GUIDANCE="선택한 모델이 검토한 입력을 한 번에 모두 읽을 수 없어 답변을 완료하지 않았습니다. 입력을 줄이거나 더 긴 입력을 읽을 수 있는 모델을 사용하세요."
@@ -26,9 +27,9 @@ def open_ko():
     button("AI 작업공간",CARD,"KO_WORKSPACE_CARD")
     seen(lambda ns:qa.own_text(ns,SCREEN),"KO_KNOWLEDGE_SCREEN")
 def leave_settings():
-    n=seen(lambda ns:qa.only_control(ns,TOOLS) or (has(ns,qa.LOCALES["ko"][4]) and qa.only_control(ns,qa.APP_HOME)),
+    n=seen(lambda ns:qa.only_control(ns,TOOLS) or (has(ns,qa.LOCALES["ko"][4]) and qa.only_control(ns,KO_HOME)),
            "KO_HOME_ROUTE",tries=24)
-    if not qa.only_control(n,TOOLS):qa.tap(SER,qa.only_control(n,qa.APP_HOME))
+    if not qa.only_control(n,TOOLS):qa.tap(SER,qa.only_control(n,KO_HOME))
 def typed(hint,s):
     p=locate(SCREEN,lambda ns:field(ns,hint),already_scoped=True,up_first=True)
     must(p,"KO_OWN_INPUT");qa.tap(SER,p)
@@ -63,9 +64,10 @@ def control(a,path,h,ctx,apk,arm,c,r):
         prior.open_knowledge();source_id=prior.add_source()
         button("Knowledge library","Close","EN_KNOWLEDGE_CLOSE",already_scoped=True)
         ok,_=qa.language_transition(SER,"en",qa.LOCALES["en"][3],"한국어","ko","한국어")
-        must(ok,"KO_LANGUAGE_SWITCH");leave_settings();open_ko()
-        must(locate(SCREEN,lambda n:prior.saved_source(n,source_id),already_scoped=True),"KO_SAME_REVIEWED_SOURCE")
+        must(ok,"KO_LANGUAGE_SWITCH")
         r["locale_switched"]=True
+        leave_settings();open_ko()
+        must(locate(SCREEN,lambda n:prior.saved_source(n,source_id),already_scoped=True),"KO_SAME_REVIEWED_SOURCE")
         review(tag,source_id)
         result,_=qa.wait_ui(SER,(lambda n:has(n,GUIDANCE)) if ctx==128 else (lambda n:has(n,NOTICE)),tries=60)
         wire=prior.observation(owned_lines());r["wire"]=wire
