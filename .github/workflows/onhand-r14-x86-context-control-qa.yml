@@ -58,9 +58,9 @@ jobs:
           "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;27.2.12479018'
           export ANDROID_NDK_HOME="$sdk/ndk/27.2.12479018" GOTOOLCHAIN=local GOFLAGS=-mod=readonly
           overlay="$RUNNER_TEMP/onhand-r14-overlay"
-          python qa/onhand-qa/r13-x86-template-tokens/prepare_go_overlay.py runtime "$overlay"
-          echo "cb59c2807b02dcd577d5ffc4986e35b96bea9e4117231420273b84485e471e40  $overlay/api/types.go" | sha256sum -c -
-          echo "53417b68026afff57be90444441aa1576562d3b483599a3f1a0dd9e3d03dbe48  $overlay/server/routes.go" | sha256sum -c -
+          python qa/onhand-qa/r14-x86-context-control/prepare_template_overlay.py runtime "$overlay"
+          echo "5b5f01adb556f5f3e2d72b8765d76935f9068fcd17a72174596db12584768b3c  $overlay/api/types.go" | sha256sum -c -
+          echo "39e7334481c7867e16085eb86eed038a585822d5d3c45cfe95d9a0b7610717f0  $overlay/server/routes.go" | sha256sum -c -
           python - "$GITHUB_WORKSPACE/runtime" "$overlay" <<'PYOVERLAY'
           import json, sys
           from pathlib import Path
