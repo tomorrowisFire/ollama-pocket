@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 from forward_adapter import Hold, must
@@ -66,6 +67,21 @@ def enter(cold=False):
     must(locate(DEEP,lambda z:deep_page(z) and state(z,NEW,False),already_scoped=True),
          "EMPTY_GRANT_UNCHANGED")
 
+def fresh_runtime(old, fingerprint, sleeper=time.sleep):
+    for attempt in range(12):
+        try:
+            current = fingerprint()
+        except Hold as exc:
+            if str(exc) not in {"OWNED_APP_PID", "OWNED_SERVICE", "OWNED_RUNNER_PID"}:
+                raise
+        else:
+            must(current[0] == old[0], "COLD_GUEST_CHANGED")
+            if all(new != prior for new, prior in zip(current[1], old[1], strict=True)):
+                return current
+        if attempt < 11:
+            sleeper(1)
+    raise Hold("COLD_PROCESS_IDENTITY")
+
 def drive(a, receipt):
     target = json.loads(a.target.read_text())
     must(target["commit"] == APP and target["apk_sha256"] == ARM, "TARGET")
@@ -96,8 +112,13 @@ def drive(a, receipt):
             dismiss = qa.only_control(n, "Close")
             must(dismiss, "COLD_STARTUP_DISMISS")
             qa.tap(SER, dismiss)
+        # A force-stop should replace app and runner PIDs while keeping the same guest.
+        # Measure stability inside the new process, never compare it for equality to the old pair.
+        cold_before = fresh_runtime(before, fingerprint)
+        must(no_inference_yet(), "COLD_STARTUP_REQUEST")
         enter(cold=True)
-        must(fingerprint() == before and no_inference_yet(), "COLD_NO_CHANGE")
+        must(fingerprint() == cold_before, "COLD_RUNTIME_MUTATION")
+        must(no_inference_yet(), "COLD_INFERENCE_REQUEST")
         receipt.update(status="MEASURED", cold_empty_no_grant=True, product_sha=APP)
 
 def run(a):
