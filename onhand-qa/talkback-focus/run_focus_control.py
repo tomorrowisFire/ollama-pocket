@@ -20,11 +20,17 @@ def setting(key):return sh("settings","get","secure",key)
 def restore(key,value):
     if value=="null":sh("settings","delete","secure",key)
     else:sh("settings","put","secure",key,value)
-def after_enable():
+def is_bound(dump, component):
+    # AOSP AccessibilityUserState prints braces and then a separately headed Enabled list.
+    sections=re.findall(r"(?ims)^[ \t]*Bound services:[ \t]*(.*?)(?=^[ \t]*Enabled services:)",dump)
+    package, cls=component.split("/",1)
+    full=package+cls if cls.startswith(".") else cls
+    short=full.removeprefix(package) if full.startswith(package+".") else full
+    identity=re.compile(r"(?<![\w.])"+re.escape(package)+"/(?:"+re.escape(full)+"|"+re.escape(short)+r")(?![\w.$])")
+    return len(sections)==1 and len(sections[0])<=8000 and bool(identity.search(sections[0]))
+def after_enable(component):
     for _ in range(15):
-        raw=sh("dumpsys","accessibility")
-        bounded=re.search(r"(?is)bound services:\s*\[([^\]]{0,8000})\]", raw)
-        if bounded is not None and STOCK in bounded.group(1):return True
+        if is_bound(sh("dumpsys","accessibility"),component):return True
         time.sleep(.6)
     return False
 def instrument(on):
@@ -70,7 +76,7 @@ try:
     try:
         sh("settings","put","secure","enabled_accessibility_services",state.component)
         sh("settings","put","secure","accessibility_enabled","1")
-        r["bound_stock_service"]=after_enable()
+        r["bound_stock_service"]=after_enable(state.component)
         if not r["bound_stock_service"]:
             raise ValueError("stock_service_not_witnessed_bound")
         phase="known_touch_exploration"
