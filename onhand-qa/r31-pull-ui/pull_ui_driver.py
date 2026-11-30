@@ -70,6 +70,28 @@ def enter_models(read, find, present, tap, report, pause=time.sleep):
  report.update(model_route=sorted(seen_states))
  raise Hold("MODEL_ROUTE_NOT_VISIBLE")
 
+def review_confirmation(read, find, present, report, pause=time.sleep):
+ """Only click a single known positive button on the exact tag's own alert dialog."""
+ for _ in range(12):
+  try:ns=read()
+  except (OSError,ValueError,subprocess.SubprocessError):
+   pause(.25);continue
+  has_tag=any(n.get('package')==q.PACKAGE and
+              n.get('text','').startswith('Selected model: '+TAG+'\n') for n in ns)
+  if not present(ns,'Download · Data usage') or not has_tag:
+   pause(.25);continue
+  report['reviewed_tag_alert']=True
+  labels=('Confirm and download','CONFIRM AND DOWNLOAD')
+  possible=[(label,find(ns,label)) for label in labels]
+  choices={point for _,point in possible if point is not None}
+  if len(choices)>1:raise Hold("PRECONFIRM_AMBIGUOUS_OWNER_CONTROL")
+  if len(choices)==1:
+   point=next(iter(choices))
+   report['confirmation_control']='upper' if possible[1][1]==point else 'sentence'
+   return point
+  pause(.25)
+ raise Hold("PRECONFIRM_OWN_CONTROL_NOT_VISIBLE")
+
 def target_setup(c,apk,mode,d,evidence):
  lane={'screen':mode}
  evidence['observations'].append(lane)
@@ -92,11 +114,10 @@ def target_setup(c,apk,mode,d,evidence):
   shell("input","keyevent","KEYCODE_BACK")
   must(locate('Models',lambda ns:contains(ns,TAG) and editable(ns),already_scoped=True),"READBACK_TAG")
   click('Download by tag','OPEN_CONFIRM',find=True)
-  n=seen(lambda ns:contains(ns,'Download · Data usage') and
-         any(x.get('package')==q.PACKAGE and (x.get('text','').startswith('Selected model: '+TAG+'\n')) for x in ns),
-         'REVIEWED_EXACT_TAG')
-  must(offline() and qa.only_control(n,'Confirm and download'),"PRECONFIRM_GATE")
-  qa.tap(SER,qa.only_control(n,'Confirm and download'))
+  p=review_confirmation(lambda:qa.ui_nodes(SER),qa.only_control,contains,lane)
+  must(offline(),"PRECONFIRM_RADIO_STATE")
+  qa.tap(SER,p)
+  lane['explicit_confirmed']=True
   if mode=='card':
    for _ in range(2):
     shell("input","swipe","360","360","360","1480","230")
