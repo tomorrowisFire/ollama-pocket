@@ -132,6 +132,7 @@ public final class OllamaHttp {
         if (code < 200 || code >= 300) {
             InputStream err = conn.getErrorStream();
             String message = err == null ? "" : readText(err, 8192);
+            if(probe!=null)probe.classify(code,message);
             throw new IOException("Ollama HTTP " + code + ": " + message);
         }
         return conn.getInputStream();
