@@ -1515,4 +1515,5 @@
     <string name="deep_session_read_failed">無法讀取或驗證選取的工作階段。已儲存的副本保持不變。</string>
     <string name="deep_session_review_changed">無法重新驗證已確認的儲存副本。請重新選取。現有儲存副本保持不變。</string>
     <string name="reviewed_input_context_full">所選模型無法一次讀取全部已審閱的輸入，因此未完成回答。請縮短輸入，或改用能一次讀取更多內容的模型。</string>
+    <string name="pull_install_verifying">正在確認模型安裝</string>
 </resources>

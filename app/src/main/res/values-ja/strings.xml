@@ -1515,4 +1515,5 @@
     <string name="deep_session_read_failed">選択したセッションを読み取るか認証できません。保存済みコピーは保持されます。</string>
     <string name="deep_session_review_changed">確認した保存済みコピーを再認証できませんでした。もう一度選択してください。保存済みコピーは保持されます。</string>
     <string name="reviewed_input_context_full">選択したモデルは確認した入力を一度にすべて読めないため、回答は完了しませんでした。入力を短くするか、より長い入力を扱えるモデルを使用してください。</string>
+    <string name="pull_install_verifying">モデルのインストールを確認中</string>
 </resources>

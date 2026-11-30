@@ -289,6 +289,7 @@ public final class MainActivity extends Activity {
     private EditText chatInput, modelInput;
     private Button sendButton, stopChatButton, pullButton, cancelPullButton, downloadRetryButton;
     private String lastFailedPullModel="";
+    private int downloadStageLabel;
     private boolean diagnosticBusy;
     private volatile boolean benchmarkBusy;
     private AutomationUi automationUi;
@@ -2268,13 +2269,11 @@ public final class MainActivity extends Activity {
     }
     private String localizedLayerLabel(String status,long completed,long total){
         String raw=status==null?"":status;
+        int stage=pullStageLabel(raw);
+        if(stage!=0)return getString(stage);
         String label=raw;
         if(raw.isEmpty()||"진행 중".equals(raw))label=getString(R.string.pull_progress);
-        else if("pulling manifest".equals(raw))label=getString(R.string.pull_manifest);
         else if(raw.startsWith("pulling "))label=getString(R.string.pull_data)+" · "+raw.substring(8);
-        else if("verifying sha256 digest".equals(raw))label=getString(R.string.pull_verify);
-        else if("writing manifest".equals(raw))label=getString(R.string.pull_write);
-        else if("success".equals(raw))label=getString(R.string.pull_success);
         int percent=ModelDownloadBudget.layerPercent(completed,total);
         if(percent<0)return label;
         if("ko".equals(getResources().getConfiguration().getLocales().get(0).getLanguage()))
@@ -2764,8 +2763,19 @@ public final class MainActivity extends Activity {
             default:return getString(R.string.model_not_installed);
         }
     }
-    /** The visible and spoken status use the same localized layer progress (not total progress). */
+    private static int pullStageLabel(String status){
+        if(status==null)return 0;
+        switch(status){
+            case "pulling manifest": return R.string.pull_manifest;
+            case "verifying sha256 digest": return R.string.pull_verify;
+            case "writing manifest": return R.string.pull_write;
+            case "success": return R.string.pull_install_verifying;
+            default: return 0;
+        }
+    }
+    /** The visible and spoken status describe the same stage or layer, not total progress. */
     private String modelDownloadStatusLabel(){
+        if(downloadStageLabel!=0)return getString(downloadStageLabel);
         return downloadingPercent<0?getString(R.string.model_download_preparing):getString(R.string.tile_layer_percent,downloadingPercent);
     }
     private void registerModelDownloadAccessibility(ModelTileCatalog.Tile item,LinearLayout card){
@@ -3419,7 +3429,7 @@ public final class MainActivity extends Activity {
         }
         // The exact user-approved model survives the cold start; no second confirmation or duplicate pull.
         final long serial=++pullSerial;
-        pullBusy = true; pullCancelled = false;
+        pullBusy = true; pullCancelled = false; downloadStageLabel=0;
         lastFailedPullModel="";
         if(downloadRetryButton!=null)downloadRetryButton.setVisibility(View.GONE);
         downloadingModel=model;
@@ -3461,7 +3471,8 @@ public final class MainActivity extends Activity {
                     ui.post(() -> {
                         if(isFinishing()||isDestroyed()||serial!=pullSerial||pullCancelled||!pullBusy||!model.equals(downloadingModel))return;
                         progressStatus.setText(info);
-                        downloadingPercent=ModelDownloadBudget.layerPercent(completed,total);
+                        downloadStageLabel=pullStageLabel(status);
+                        downloadingPercent=downloadStageLabel==0?ModelDownloadBudget.layerPercent(completed,total):-1;
                         updateTileDownloadProgress();
                         if (downloadingPercent>=0) {
                             downloadProgress.setIndeterminate(false);
@@ -3478,7 +3489,7 @@ public final class MainActivity extends Activity {
             } finally { pullConnection = null;if(transfer!=null)transfer.close(); }
             final String failure = error,verifiedTag=confirmedTag;
             ui.post(() -> {
-                pullBusy = false;
+                pullBusy = false; downloadStageLabel=0;
                 if(isFinishing()||isDestroyed()||serial!=pullSerial)return;
                 downloadingModel="";
                 downloadingCardId="";
