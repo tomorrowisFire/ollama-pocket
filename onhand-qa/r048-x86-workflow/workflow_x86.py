@@ -1,5 +1,5 @@
 """Exact r048 native workflow: pinned public micro-model and a benign synthetic one-step rejection."""
-import argparse,json,os,re,shlex,time,subprocess
+import argparse,hashlib,json,os,re,shlex,time,subprocess
 from pathlib import Path
 import onhand_qa_session as qa
 import onhand_virtual_eval as q
@@ -9,6 +9,7 @@ EXACT=("c4ea7690bef6f3183e9cfc5d05c2d2f8f4c16c46","54ed893b93847e4f0afc10db240e7
 WORKFLOW="Local workflow"
 EDITOR="Step-by-step editor"
 FIELD="Prompt | verifier (one step per line)"
+CONTROL_PROMPT="Once upon a time."
 
 def need(value,reason):
     if not value:raise ValueError(reason)
@@ -108,8 +109,85 @@ def observe_workflow_status(nodes, package):
         if row not in records:records.append(row)
     return records
 
+POS_STATES="Queued|Running|Verifying|Retry pending|Paused|Blocked|Completed|Cancelled"
+POS_END_TEXT="Step passed its configured structural check."
+POS_JOURNAL_HEADER=re.compile(r"^[^\n]{1,120} · ("+POS_STATES+r")$")
+POS_COUNTERS=re.compile(r"^Completed ([01])/1 · Step attempts ([0-3]) · Total attempts ([0-3])$")
+POS_STATS=re.compile(r"^Elapsed: ([0-9]{1,4}) s · Recorded attempts: ([1-3]) · Reported output tokens: ([0-9]{1,4}) · Unmetered attempts: ([0-3])$",re.M)
+POS_START_RE=re.compile(r"^Completed · 1/1 · 0/3(?:\n|$)")
+
+def summary_only(own_view_text):
+    if len(own_view_text)>32768 or not POS_START_RE.match(own_view_text):return None
+    m=POS_STATS.search(own_view_text)
+    if m is None or POS_END_TEXT not in own_view_text.splitlines()[:6]:return None
+    elapsed,attempts,tokens,unmetered=map(int,m.groups())
+    if elapsed>1800 or not 0<tokens<=(attempts-unmetered)*512:return None
+    return {"status":"Completed","steps":1,"attempts":attempts,"tokens":tokens,
+            "unmetered_attempts":unmetered,"duration_seconds":elapsed}
+
+def journal_chain(own_view_text,total_attempts):
+    # The phone driver must first verify this exact app owns the titled dialog.
+    if not (1<=total_attempts<=3) or len(own_view_text)>32768:return None
+    lines=own_view_text.splitlines()
+    previous=None;before_previous=None
+    entered=False;first_queued=False
+    for ix,line in enumerate(lines[:-1]):
+        m=POS_JOURNAL_HEADER.fullmatch(line)
+        if m is None:continue
+        n=POS_COUNTERS.fullmatch(lines[ix+1])
+        if n is None:return None
+        row=(m[1],*map(int,n.groups()))
+        state,done,current_attempt,total=row
+        if state=="Queued" and done==0:first_queued=True
+        if state=="Running" and done==0 and first_queued:entered=True
+        if state=="Completed":
+            reason=lines[ix+2] if ix+2<len(lines) else ""
+            # Last attempt must move from real RUNNING through VERIFYING;
+            # earlier failures do not count as the completed attempt.
+            if not entered or (done,current_attempt,total)!=(1,0,total_attempts) or reason!=POS_END_TEXT:return None
+            if not (previous and before_previous):return None
+            if previous[:2]!=("Verifying",0) or before_previous[:2]!=("Running",0):return None
+            if previous[2:]!=(total_attempts,total_attempts) or before_previous[2:]!=previous[2:]:return None
+        before_previous,previous=previous,row
+    if previous!=("Completed",1,0,total_attempts):return None
+    return {"observed_order":["Queued","Running","Verifying","Completed"],
+            "completed_steps":1,"final_attempt":total_attempts,"reason":"verified_structural"}
+
+
+def ordinary_completed_reply(nodes):
+    """Select newest visible own-package completed footer by exact associated row."""
+    own=[n for n in nodes if n.get("package")==q.PACKAGE]
+    parent={child:node for node in own for child in node if child.tag=="node"}
+    if qa.composer(own) is None or qa.only_control(own,"Stop") is not None:return None
+    markers=[n for n in own if n.get("content-desc")=="Regenerate" and n.get("enabled")=="true" and n.get("clickable")=="true"]
+    actions={"Regenerate","Read aloud","Copy answer"}
+    def label(n):return n.get("content-desc") or n.get("text","")
+    valid=[]
+    for marker in markers:
+        rect=qa.rect_of(marker)
+        if not rect or rect[2]<=rect[0] or rect[3]<=rect[1]:continue
+        cur=marker
+        for _ in range(5):
+            cur=parent.get(cur)
+            if cur is None:break
+            items=[n for n in cur.iter("node") if n.get("package")==q.PACKAGE]
+            if sum(label(n)=="Regenerate" for n in items)!=1 or any(label(n)=="Edit question" for n in items):break
+            if not actions.issubset({label(n) for n in items}):continue
+            lines=[]
+            for item in items:
+                if item.get("class")!="android.widget.TextView":continue
+                text=item.get("text","").strip()
+                if text.startswith("OnHand AI\n"):text=text.split("\n",1)[1].strip()
+                if text not in ("","OnHand AI","Generating…") and text not in actions:lines.append(text)
+            combined="\n".join(lines)
+            if combined and combined not in (CONTROL_PROMPT,) and 0<len(combined)<=20000:
+                valid.append((rect[1]+rect[3],{"sha256":hashlib.sha256(combined.encode()).hexdigest(),"visible_chars":len(combined)}))
+                break
+    valid.sort(key=lambda x:x[0],reverse=True)
+    return valid[0][1] if valid and (len(valid)==1 or valid[0][0]>valid[1][0]) else None
+
 def probe():
-    result={"status":"BLOCKED","steps":[],"scope":"One harmless local-only native model attempt and fail-closed verifier, not general model accuracy or workflow passing grade."}
+    result={"status":"BLOCKED","steps":[],"scope":"Same offline fixture: one ordinary local chat and one minchars-positive workflow; not substantive accuracy or a workflow passing grade."}
     stage="safe_disposable_device"
     def seen(f,why):
         n,_=qa.wait_ui(SER,f,tries=10)
@@ -215,6 +293,34 @@ def probe():
             seen(lambda z:qa.own_text(z,WORKFLOW),"workflow_not_displayed")
         n=seen(lambda z:qa.only_control(z,qa.APP_HOME),"return_to_chat_missing")
         qa.tap(SER,qa.only_control(n,qa.APP_HOME))
+        stage="same_fixture_normal_chat_control"
+        def current_home(ns):
+            owns_tag=any(x.get("package")==q.PACKAGE and (
+                (x.get("text") or "") in {only_model,only_model.removesuffix(":latest")} or
+                (x.get("content-desc") or "").startswith(only_model+" · ")) for x in ns)
+            return owns_tag and qa.own_text(ns,"Normal chat") and bool(qa.only_control(ns,qa.APP_HOME))
+        n=seen(lambda z:current_home(z) and qa.composer(z) is not None,"correct_local_chat_not_ready")
+        need(is_offline() and ordinary_completed_reply(n) is None,"new_local_chat_not_empty")
+        qa.tap(SER,qa.composer(n))
+        shell("input text "+shlex.quote(CONTROL_PROMPT.replace(" ","%s")))
+        n=seen(lambda z:current_home(z) and qa.composer(z,CONTROL_PROMPT) and qa.only_control(z,"Send"),"exact_ordinary_chat_prompt_not_visible")
+        qa.tap(SER,qa.only_control(n,"Send"))
+        chat=None
+        jumped=False
+        for _ in range(24):
+            need(is_offline(),"offline_state_changed")
+            n=qa.ui_nodes(SER)
+            if current_home(n):
+                chat=ordinary_completed_reply(n)
+                if chat is not None:break
+                latest=qa.only_control(n,"Jump to latest reply")
+                if latest is not None and not jumped and not qa.only_control(n,"Stop"):
+                    qa.tap(SER,latest)
+                    jumped=True
+            time.sleep(.65)
+        need(chat is not None,"same_fixture_normal_chat_completion_not_observed")
+        result["normal_chat_control"]={"completed_visible_chars":chat["visible_chars"],"reply_sha256":chat["sha256"]}
+        result["steps"].append("Exactly the sole pinned local fixture completed an ordinary conversation turn in the same offline installation.")
         stage="actual_one_step_plan_and_explicit_consent"
         open_workflow()
         def selected(ns):
@@ -222,7 +328,7 @@ def probe():
                          {"Model: "+only_model,"Model: "+only_model.removesuffix(":latest")} for x in ns)
         need(locate(WORKFLOW,lambda z:True if selected(z) else None,True) is True,"workflow_model_not_exactly_selected")
         need(is_offline(),"offline_state_changed")
-        spec="Continue this short story about a blue boat. | @exact:QA-REJECT-m2L7p-41082"
+        spec=CONTROL_PROMPT+" | @minchars:1"
         start=locate(WORKFLOW,lambda z:field(z,FIELD),True)
         need(start is not None,"blank_plan_field_missing")
         qa.tap(SER,start)
@@ -252,16 +358,14 @@ def probe():
             for row in rows:
                 if row not in status_rows and len(status_rows)<16:
                     status_rows.append(row)
+            rows=[]
             for node in ns:
-                if node.get("package")!=q.PACKAGE:continue
-                t=(node.get("text") or "")
-                m=re.match(r"^Blocked · 0/1 · ([1-3])/3",t)
-                inf=re.search(r"Recorded attempts: ([1-3]) · Reported output tokens: ([0-9]+) · Unmetered attempts: ([0-3])",t)
-                if m and inf and "1. PASS (" not in t and int(inf[2])>0 and any(x in t for x in
-                      ("The output did not pass the configured verifier.","The model stopped at its output length limit.","The permitted attempt limit was reached.")):
-                    return {"current_attempts":int(m.group(1)),"total_attempts":int(inf[1]),"reported_output_tokens":int(inf[2]),"verified_steps":0}
+                if node.get("package")!=q.PACKAGE or node.get("class")!="android.widget.TextView":continue
+                summary=summary_only(node.get("text") or "")
+                if summary is not None:rows.append(summary)
+            if len(rows)==1:return rows[0]
             return None
-        stage="observe_actual_local_generation_rejected"
+        stage="observe_one_step_real_positive_terminal"
         result["terminal"]=None
         deadline=time.monotonic()+210
         for _ in range(10):
@@ -278,16 +382,31 @@ def probe():
             observation["inventory_http_status"]=inventory_code
             observation["service_after_attempt"]=qa.model_diag(SER)["app_ollama_service_present"]
             observation["native_engine_categories"]=qa.native_engine_receipt(SER)
-        need(result["terminal"] is not None,"bounded_verified_negative_not_observed")
-        result["steps"].append("Real app-owned local inference generated tokens, and the intentionally incompatible one-step verifier stopped without accepting any result.")
-        stage="cold_persisted_blocked_result"
+        need(result["terminal"] is not None,"same_fixture_positive_terminal_not_observed")
+        stage="durable_workflow_journal_order"
+        tap(WORKFLOW,"Run event log")
+        def actual_journal(nodes):
+            if not qa.own_text(nodes,"Run event log"):return None
+            summarized=[]
+            for n in nodes:
+                if n.get("package")!=q.PACKAGE or n.get("class")!="android.widget.TextView":continue
+                v=journal_chain(n.get("text") or "",result["terminal"]["attempts"])
+                if v is not None:summarized.append(v)
+            return summarized[0] if len(summarized)==1 else None
+        n=seen(actual_journal,"exact_positive_journal_not_observed")
+        result["workflow_journal"]=actual_journal(n)
+        result["steps"].append("Real local inference produced metered output, passed the one-character structural check, and persisted the complete ordered journal.")
+        stage="cold_persisted_positive_result"
         q.adb("-s",SER,"shell","am","force-stop",q.PACKAGE)
         need(q.launch_explicit(SER).get("status")=="PASS" and is_offline(),"cold_launch_not_confirmed")
         n=seen(lambda z:qa.own_text(z,"Test advertisement") or qa.only_control(z,"Chat tools"),"cold_home_not_visible")
         qa.close_known_startup_dialog(SER,n)
         open_workflow()
-        need(locate(WORKFLOW,terminal)==result["terminal"] and is_offline(),"blocked_result_not_reproduced_after_cold")
-        result["steps"].append("The blocked outcome and exact recorded attempts and token count remained after app process restart.")
+        need(locate(WORKFLOW,terminal)==result["terminal"] and is_offline(),"positive_result_not_reproduced_after_cold")
+        tap(WORKFLOW,"Run event log")
+        n=seen(actual_journal,"positive_journal_not_reproduced_after_cold")
+        need(actual_journal(n)==result["workflow_journal"] and is_offline(),"cold_positive_journal_mismatch")
+        result["steps"].append("The exact positive outcome, attempt and token counters and ordered journal remained after app restart.")
         result["status"]="PASS"
     except (ValueError,OSError,subprocess.SubprocessError) as e:
         result.update(status="PARTIAL" if result["steps"] else "BLOCKED",stage=stage,
