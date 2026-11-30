@@ -179,6 +179,7 @@ final class LocalWorkflow {
                 StructuredTextStream response=new StructuredTextStream(WorkflowPolicy.MAX_OUTPUT,WorkflowPolicy.MAX_TOKENS);
                 String output;long tokens;boolean truncated;
                 HttpURLConnection request=null;
+                WorkflowTransportProbe qaTrace=WorkflowTransportQa.open(c.plan,c.model,c.attempts,priorTruncated);
                 try{
                     watch.run();if(abort.get()!=null||cancelled||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
                     JSONArray messages=new JSONArray().put(new JSONObject().put("role","user").put("content",stepPrompt));
@@ -189,9 +190,11 @@ final class LocalWorkflow {
                     OllamaHttp.streamChat(request,body,item->{
                         if(abort.get()!=null||cancelled||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
                         response.accept(item);
-                    },()->abort.get()!=null||cancelled||paused);
+                    },()->abort.get()!=null||cancelled||paused,qaTrace);
                     output=response.text();tokens=response.reportedTokens();truncated=response.truncated();
+                    WorkflowTransportQa.finish(qaTrace,null);
                 }catch(Exception e){
+                    WorkflowTransportQa.finish(qaTrace,e);
                     watch.run();WorkflowRunJournal.Reason reason=stopReason.get();
                     try{stopped(c,reason!=null?reason:WorkflowRunJournal.failure(e));}
                     finally{InferenceSafetyPolicy.restoreInterrupt(e);}

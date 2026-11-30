@@ -123,7 +123,12 @@ public final class OllamaHttp {
     }
 
     private static InputStream checkedStream(HttpURLConnection conn) throws Exception {
+        return checkedStream(conn,null);
+    }
+
+    private static InputStream checkedStream(HttpURLConnection conn,WorkflowTransportProbe probe) throws Exception {
         int code = conn.getResponseCode();
+        if(probe!=null)probe.headers(code);
         if (code < 200 || code >= 300) {
             InputStream err = conn.getErrorStream();
             String message = err == null ? "" : readText(err, 8192);
@@ -180,14 +185,28 @@ public final class OllamaHttp {
         streamChat(connection,request,listener,()->false);
     }
     public static void streamChat(HttpURLConnection connection,JSONObject request,ChunkListener listener,BooleanSupplier cancelled)throws Exception{
+        streamChat(connection,request,listener,cancelled,null);
+    }
+
+    static void streamChat(HttpURLConnection connection,JSONObject request,ChunkListener listener,
+                           BooleanSupplier cancelled,WorkflowTransportProbe probe)throws Exception{
         try{
             LocalStreamCancellation.check(cancelled);
+            if(probe!=null)probe.phase(WorkflowTransportProbe.Phase.WRITING_REQUEST);
             write(connection,request);
+            if(probe!=null)probe.phase(WorkflowTransportProbe.Phase.AWAITING_HEADERS);
             LocalStreamCancellation.check(cancelled);
-            try(BufferedReader reader=LocalInferenceStream.strictUtf8(checkedStream(connection))){
-                LocalInferenceStream.ndjson(reader,listener::onChunk,true,cancelled);
+            try(BufferedReader reader=LocalInferenceStream.strictUtf8(checkedStream(connection,probe))){
+                if(probe!=null)probe.phase(WorkflowTransportProbe.Phase.WAITING_FIRST_FRAME);
+                if(probe==null)LocalInferenceStream.ndjson(reader,listener::onChunk,true,cancelled);
+                else LocalInferenceStream.ndjson(reader,item->{
+                    probe.frame();
+                    listener.onChunk(item);
+                    if(Boolean.TRUE.equals(item.opt("done")))probe.phase(WorkflowTransportProbe.Phase.ACCEPTED_TERMINAL);
+                },true,cancelled);
             }
             LocalStreamCancellation.check(cancelled);
+            if(probe!=null)probe.phase(WorkflowTransportProbe.Phase.RETURNED_TERMINAL);
         }finally{connection.disconnect();}
     }
     public static HttpURLConnection newGpuChatConnection() throws Exception {
