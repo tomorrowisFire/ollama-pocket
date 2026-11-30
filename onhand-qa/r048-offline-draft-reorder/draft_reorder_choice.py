@@ -43,6 +43,23 @@ def hide_keyboard():
         shell("input","keyevent","KEYCODE_BACK")
 
 
+def editor_dialog_button(nodes, label):
+    # Android AlertDialog text can be rendered uppercase in accessibility.
+    # Require exact app package, editor title, stable native Android slot and label.
+    ids={"Cancel":"android:id/button2","Apply to draft":"android:id/button1"}
+    if label not in ids or not qa.own_text(nodes,EDITOR):
+        return None
+    matches=[]
+    for n in nodes:
+        displayed=" ".join((n.get("text") or "").split()).casefold()
+        if (n.get("package")!=q.PACKAGE or n.get("class")!="android.widget.Button" or
+            n.get("resource-id")!=ids[label] or n.get("enabled")!="true" or n.get("clickable")!="true" or
+            displayed!=label.casefold()):
+            continue
+        r=qa.rect_of(n)
+        if r is not None:matches.append(((r[0]+r[2])//2,(r[1]+r[3])//2))
+    return matches[0] if len(matches)==1 else None
+
 def probe():
     result={"status":"BLOCKED","steps":[],"scope":"Only exact signed local workflow draft reorder, canceled/applied/reopened via actual UI, no workflow or AI executed."}
     stage="safe_disposable_device"
@@ -84,7 +101,10 @@ def probe():
         return None
     def tap(title,label,up=False):
         last_probe.clear()
-        pt=locate(title,lambda n:qa.only_control(n,label),up)
+        if title==EDITOR and label in ("Cancel","Apply to draft"):
+            pt=locate(title,lambda n:editor_dialog_button(n,label),up)
+        else:
+            pt=locate(title,lambda n:qa.only_control(n,label),up)
         if pt is None:result["lookup"]={"expected_owned_label":label,"known_controls":last_probe[-5:]}
         need(pt is not None,"own_action_missing")
         qa.tap(SER,pt)
@@ -131,6 +151,7 @@ def probe():
         need(step(2,2) is True,"second_prompt_pair_missing")
         tap(EDITOR,"Move up")
         need(step(1,2) is True,"paired_verifier_did_not_follow")
+        result["steps"].append("The actual Android editor moved the second prompt and its associated verifier together to the first position before confirmation.")
         tap(EDITOR,"Cancel")
         need(locate(WORKFLOW,lambda z:draft_nodes(z,[1,2,3],True),True) is True,
              "cancel_mutated_original_three_lines")
