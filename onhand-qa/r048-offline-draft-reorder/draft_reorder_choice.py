@@ -1,0 +1,158 @@
+"""Exact r048 Android workflow draft reorder/apply/cancel. No model, provider, paid surfaces or run button."""
+import argparse,json,re,shlex,time,subprocess
+from pathlib import Path
+import onhand_qa_session as qa
+import onhand_virtual_eval as q
+
+SER="emulator-5554"
+EXACT=("c4ea7690bef6f3183e9cfc5d05c2d2f8f4c16c46","54ed893b93847e4f0afc10db240e713c44b1c368dcb921c848c61994db3fff21")
+WORKFLOW="Local workflow"
+EDITOR="Step-by-step editor"
+FIELD="Prompt | verifier (one step per line)"
+
+def need(value,reason):
+    if not value:raise ValueError(reason)
+
+def shell(*args,timeout=12):
+    return q.adb("-s",SER,"shell",*args,timeout=timeout)
+
+def row(i):
+    need(type(i) is int and 1<=i<=11,"invalid_synthetic_ordinal")
+    return f"QAstep{i:02d}|result{i:02d}"
+
+def synthetic_input_command(a,b,*,initial_newline=False):
+    need(type(a) is int and type(b) is int and 1<=a<=b<=11,"invalid_synthetic_range")
+    chunks=[]
+    for i in range(a,b+1):
+        if initial_newline or i>a:chunks.append("input keyevent KEYCODE_ENTER")
+        chunks.append("input text "+shlex.quote(row(i)))
+    return " && ".join(chunks)
+
+def exact_plan(n):
+    return "\n".join(row(i) for i in range(1,n+1))
+
+def field(nodes,text):
+    match=[qa.rect_of(n) for n in nodes if n.get("package")==q.PACKAGE and n.get("class")=="android.widget.EditText" and
+           n.get("enabled")=="true" and n.get("text")==text]
+    if len(match)!=1 or match[0] is None:return None
+    x1,y1,x2,y2=match[0];return ((x1+x2)//2,(y1+y2)//2)
+
+def hide_keyboard():
+    state=shell("dumpsys","input_method")
+    if "mInputShown=true" in state or "mIsInputViewShown=true" in state:
+        shell("input","keyevent","KEYCODE_BACK")
+
+
+def probe():
+    result={"status":"BLOCKED","steps":[],"scope":"Only exact signed local workflow draft reorder, canceled/applied/reopened via actual UI, no workflow or AI executed."}
+    stage="safe_disposable_device"
+    def seen(f,why):
+        n,_=qa.wait_ui(SER,f,tries=10)
+        need(n is not None,why)
+        return n
+    def locate(title,f,up_first=False):
+        for up in (up_first,not up_first):
+            last=None
+            for _ in range(9):
+                n=qa.ui_nodes(SER)
+                if not qa.own_text(n,title):break
+                a=f(n)
+                if a is not None:return a
+                vs=[qa.rect_of(x) for x in n if x.get("package")==q.PACKAGE and x.get("scrollable")=="true" and
+                    x.get("class")=="android.widget.ScrollView"]
+                rs=[x for x in vs if x and x[3]-x[1]>=130]
+                if len(rs)!=1:break
+                key=tuple((x.get("text"),x.get("content-desc"),x.get("bounds")) for x in n if x.get("package")==q.PACKAGE)
+                if key==last:break
+                last=key
+                x1,y1,x2,y2=rs[0];x=x1+(x2-x1)*9//10;h=y2-y1
+                t,b=y1+h*2//10,y1+h*8//10
+                start,end=(t,b) if up else (b,t)
+                shell("input","swipe",str(x),str(start),str(x),str(end),"350")
+                time.sleep(.4)
+        return None
+    def tap(title,label,up=False):
+        pt=locate(title,lambda n:qa.only_control(n,label),up)
+        need(pt is not None,"own_action_missing")
+        qa.tap(SER,pt)
+    try:
+        need(shell("getprop","ro.kernel.qemu")=="1" and shell("getprop","ro.product.cpu.abi")=="x86_64","wrong_guest")
+        need([shell("settings","get","global",k) for k in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"],"not_offline")
+        tags,_=qa.local_inventory(SER)
+        need(not tags,"unexpected_local_model")
+        n=seen(lambda z:qa.own_text(z,"Test advertisement") or qa.only_control(z,"Chat tools"),"startup_not_observed")
+        qa.close_known_startup_dialog(SER,n)
+        n=seen(lambda z:qa.only_control(z,"Chat tools"),"workbench_action_missing")
+        qa.tap(SER,qa.only_control(n,"Chat tools"))
+        tap("AI workbench","Automation · Build local workflows and review AI conference reports.")
+        n=seen(lambda z:qa.android_picker_choice(z,"Automation",WORKFLOW)[0] is not None,"workflow_choice_missing")
+        qa.tap(SER,qa.android_picker_choice(n,"Automation",WORKFLOW)[0])
+        seen(lambda z:qa.own_text(z,WORKFLOW),"workflow_not_displayed")
+        def step(index,ordinal,verify=True):
+            return locate(EDITOR,lambda z:True if qa.own_text(z,f"Step {index} of 3") and
+                          field(z,f"QAstep{ordinal:02d}") and (not verify or field(z,f"result{ordinal:02d}")) else None,True)
+        def draft_nodes(ns,ordered,require_raw=False):
+            if not qa.own_text(ns,WORKFLOW):return None
+            desired=[(f"QAstep{x:02d}",f"result{x:02d}") for x in ordered]
+            out=[]
+            for n in ns:
+                if n.get("package")!=q.PACKAGE or n.get("class")!="android.widget.EditText":continue
+                content=n.get("text","")
+                lines=[tuple(part.strip() for part in line.split("|")) for line in content.split("\n")]
+                if lines==desired and (not require_raw or content==exact_plan(3)):out.append(n)
+            return True if len(out)==1 else None
+        stage="original_three_workflow_draft"
+        start=locate(WORKFLOW,lambda z:field(z,FIELD),True)
+        need(start is not None,"blank_plan_field_missing")
+        qa.tap(SER,start)
+        shell(synthetic_input_command(1,3),timeout=20)
+        seen(lambda z:draft_nodes(z,[1,2,3],True),"raw_exact_seed_failed")
+        hide_keyboard()
+        stage="reorder_then_cancel"
+        tap(WORKFLOW,EDITOR,True)
+        need(step(1,1) is True,"first_prompt_pair_missing")
+        tap(EDITOR,"Next step")
+        need(step(2,2) is True,"second_prompt_pair_missing")
+        tap(EDITOR,"Move up")
+        need(step(1,2) is True,"paired_verifier_did_not_follow")
+        tap(EDITOR,"Cancel")
+        need(locate(WORKFLOW,lambda z:draft_nodes(z,[1,2,3],True),True) is True,
+             "cancel_mutated_original_three_lines")
+        result["steps"].append("Moving the second paired step then choosing Cancel preserved the original raw plan byte-for-byte.")
+        stage="reorder_then_explicit_apply"
+        tap(WORKFLOW,EDITOR,True)
+        need(step(1,1) is True,"canceled_move_retained")
+        tap(EDITOR,"Next step")
+        tap(EDITOR,"Move up")
+        need(step(1,2) is True,"new_step_order_missing")
+        tap(EDITOR,"Apply to draft")
+        need(locate(WORKFLOW,lambda z:draft_nodes(z,[2,1,3]),True) is True,
+             "explicit_apply_did_not_update_exact_three_pairs")
+        stage="reopen_applied_state"
+        tap(WORKFLOW,EDITOR,True)
+        need(step(1,2) is True,"reopened_first_pair_missing")
+        tap(EDITOR,"Next step");need(step(2,1) is True,"reopened_second_pair_missing")
+        tap(EDITOR,"Next step");need(step(3,3) is True,"unmoved_third_pair_missing")
+        tap(EDITOR,"Cancel")
+        need(locate(WORKFLOW,lambda z:draft_nodes(z,[2,1,3]),True) is True,"second_cancel_mutated_applied_plan")
+        result["steps"].append("Explicit Apply changed only row order; actual reopened editor preserved all three prompt/verifier associations.")
+        result["status"]="PASS"
+    except (ValueError,OSError,subprocess.SubprocessError) as e:
+        result.update(status="PARTIAL" if result["steps"] else "BLOCKED",stage=stage,
+                      reason=str(e) if isinstance(e,ValueError) and re.fullmatch(r"[a-z0-9_]{1,85}",str(e)) else type(e).__name__)
+    return result
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    for k in ("target","apk_dir","out"):parser.add_argument(k,type=Path)
+    a=parser.parse_args();t=qa.read_target(a.target)
+    need((t["commit"],t["apk_sha256"])==EXACT,"wrong_apk_identity")
+    a.out.mkdir(exist_ok=False,parents=True)
+    smoke=a.out/"smoke";smoke.mkdir()
+    if q.smoke(argparse.Namespace(**qa.bind(t),apk=a.apk_dir/t["apk_name"],out=smoke,
+               execute_smoke=True,disposable_offline=True))!=0:raise SystemExit(1)
+    receipt=json.loads((smoke/"smoke.json").read_text())
+    need(receipt.get("checks",{}).get("installed_apk_sha256")==EXACT[1],"wrong_installed_apk")
+    p=probe()
+    q.write_json(a.out/"exact-draft-reorder.json",{**qa.bind(t),**p})
+    raise SystemExit(p["status"]!="PASS")
