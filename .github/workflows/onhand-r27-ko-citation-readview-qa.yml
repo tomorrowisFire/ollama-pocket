@@ -63,6 +63,7 @@ jobs:
           python qa/onhand-qa/r21-x86-knowledge-ui/r21_fixture.py
           python qa/onhand-qa/r21-x86-knowledge-ui/prepare_knowledge_observer.py runtime "$overlay"
           echo "7fea70cd487f7a822f03ce750bc563caab1e68cbe8d94a26a18f647073f0cec8  $overlay/server/routes.go" | sha256sum -c -
+          python qa/onhand-qa/r27-ko-citation-readview/retarget_observer.py "$overlay/server/routes.go"
           python - "$GITHUB_WORKSPACE/runtime" "$overlay" <<'PYOVERLAY'
           import json, sys
           from pathlib import Path
