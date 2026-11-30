@@ -125,7 +125,14 @@ def probe():
         n=seen(lambda z:qa.own_text(z,"Test advertisement") or qa.only_control(z,"Open chat history and menu"),"startup_not_observed")
         qa.close_known_startup_dialog(SER,n)
         stage="initial_app_owned_loopback"
-        for _ in range(18):
+        tags,state=qa.local_inventory(SER)
+        need(not tags,"non_fixture_model_present")
+        if tags is None:
+            stage="explicit_own_server_start"
+            result["server_start"]=qa.settings_engine_seed(SER)
+            need(result["server_start"].get("status")=="PASS","explicit_app_owned_start_held")
+        stage="initial_app_owned_loopback"
+        for _ in range(10):
             tags,state=qa.local_inventory(SER)
             diag=qa.model_diag(SER)
             if tags==set() and diag.get("app_ollama_service_present") is True:break
