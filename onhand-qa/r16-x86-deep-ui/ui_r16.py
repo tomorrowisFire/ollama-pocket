@@ -13,7 +13,7 @@ from android_binding import NATIVE,owned_fingerprint
 from forward_adapter import Hold,must
 from pin_context_fixture import SOURCE_SHA,sha
 from prepare_request_observer import DEEP,ORDINARY
-from run_pair import SER,guest,shell,offline
+from run_pair import SER,guest,shell
 from ui_fixture_import import fixture
 from workflow_x86 import field,hide_keyboard,observe_workflow_status,ordinary_completed_reply
 
@@ -96,6 +96,11 @@ def allowed_bundle(closure,check,apk):
             and set(closure.get("native_digest",{}))==NATIVE
             and apk!=ARM and re.fullmatch(r"[0-9a-f]{64}",apk) and check.get("installed_apk_sha256")==apk
             and check.get("apk_abis")==["x86_64"])
+
+def offline(read=shell):
+    # Read-only check; the pinned guest launcher already configures the radio state.
+    return [read("settings","get","global",key).strip()
+            for key in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"]
 
 def owned_lines():
     pid=shell("pidof",q.PACKAGE).strip()
