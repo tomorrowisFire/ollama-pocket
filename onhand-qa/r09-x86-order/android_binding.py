@@ -43,6 +43,45 @@ def verify_identity(closure, smoke_checks, apk_sha256, model_sha256):
          "APK_INSTALLED")
     must(model_sha256==TOY,"TOY_HASH")
 
+def installed_x86_serve_path(package_dump, package):
+    """Resolve the admitted package's canonical x86 extracted runner filename."""
+    candidates=set()
+    for base in re.findall(r"(?m)^\s*(?:nativeLibraryDir|legacyNativeLibraryDir)=(/data/app/[-+~=_A-Za-z0-9/.]+)\s*$",package_dump):
+        parts=base.split("/")
+        if ".." in parts or not any(seg.startswith(package+"-") for seg in parts):
+            continue
+        if base.endswith("/lib"):
+            base+="/x86_64"
+        if base.endswith("/lib/x86_64"):
+            candidates.add(base+"/libollama.so")
+    must(len(candidates)==1,"OWNED_NATIVE_PATH")
+    return next(iter(candidates))
+
+def select_owned_child(rows, parent, runner, read_cmdline, wide_rows):
+    candidates=set()
+    for line in rows.splitlines():
+        fields=line.split()
+        if len(fields)==2 and fields[1]==parent and re.fullmatch(r"[1-9][0-9]{0,7}",fields[0]):
+            candidates.add(fields[0])
+    must(0<len(candidates)<=16,"OWNED_CHILD_ENUM")
+    expected=(runner+"\0serve\0").encode("ascii")
+    observed=set()
+    for pid in sorted(candidates):
+        try:
+            if read_cmdline(pid)==expected:
+                observed.add(pid)
+        except (OSError,subprocess.SubprocessError):
+            pass
+    try:
+        for line in wide_rows().splitlines():
+            fields=line.strip().split(None,2)
+            if (len(fields)==3 and fields[0] in candidates and fields[1]==parent
+                and fields[2]==runner+" serve"):
+                observed.add(fields[0])
+    except (OSError,subprocess.SubprocessError): pass
+    must(len(observed)==1,"OWNED_CHILD_EXACT_ARGV")
+    return next(iter(observed))
+
 def owned_fingerprint(adb, serial, package, model_ok):
     """Read only in a wiped offline test guest. No raw witnesses returned in reports."""
     def shell(*cmd):
@@ -55,21 +94,17 @@ def owned_fingerprint(adb, serial, package, model_ok):
     must(BOOT.fullmatch(boot),"BOOT_ID")
     package_pid=shell("pidof",package)
     must(re.fullmatch(r"[1-9][0-9]{0,7}",package_pid),"OWNED_APP_PID")
-    ps=shell("ps","-A","-o","PID,PPID,ARGS")
     raw=shell("dumpsys","activity","services",package)
     must(package in raw and "OllamaForegroundService" in raw and model_ok(),"OWNED_SERVICE")
-    # The only admitted runner is the app's own direct child with the Rllama executable.
-    matches=[]
-    for row in ps.splitlines():
-        fields=row.strip().split(None,2)
-        if len(fields)!=3:
-            continue
-        pid,ppid,args=fields
-        if ppid==package_pid and re.fullmatch(r"[1-9][0-9]{0,7}",pid) and re.match(
-            r"^/data/app/[-+~=_A-Za-z0-9/.]+/libollama\.so(?:\s|$)",args):
-            matches.append(pid)
-    must(len(matches)==1,"OWNED_RUNNER_PID")
-    return boot, (package_pid,matches[0])
+    runner=installed_x86_serve_path(shell("dumpsys","package",package),package)
+    # Keep the same app PPID requirement, but don't depend on shell output width.
+    # /proc lookup runs only as the admitted debug APK's own UID. If denied,
+    # the wide listing must independently match full package path and argv.
+    child=select_owned_child(shell("ps","-A","-o","PID,PPID"),package_pid,runner,
+              lambda pid:adb("-s",serial,"shell","run-as",package,"cat",
+                             "/proc/"+pid+"/cmdline",binary=True,timeout=7),
+              lambda:shell("ps","-A","-w","-o","PID,PPID,ARGS"))
+    return boot, (package_pid,child)
 
 def attested_lane(adb,serial,package,kind,classpath,tag,closure,smoke_checks,apk_sha256,model_sha256,model_ok):
     verify_identity(closure,smoke_checks,apk_sha256,model_sha256)
