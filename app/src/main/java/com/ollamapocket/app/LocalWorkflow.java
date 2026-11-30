@@ -184,6 +184,8 @@ final class LocalWorkflow {
                     watch.run();if(abort.get()!=null||cancelled||Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
                     JSONArray messages=new JSONArray().put(new JSONObject().put("role","user").put("content",stepPrompt));
                     JSONObject body=OllamaHttp.chatBody(c.model,messages);
+                    // A verified step must not run against silently shortened task or evidence.
+                    body.put("truncate",false);
                     body.getJSONObject("options").put("num_predict",WorkflowPolicy.MAX_TOKENS);
                     request=OllamaHttp.newChatConnection();request.setReadTimeout(60_000);connection=request;
                     watch.run();if(abort.get()!=null||cancelled)throw new java.io.InterruptedIOException();
