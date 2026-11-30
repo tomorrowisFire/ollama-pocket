@@ -28,16 +28,37 @@ stock_hash=$(sha256sum "$tmp/stock-base.apk"|cut -d' ' -f1)
 installed=1
 "${a[@]}" shell am start -W -n "$qa/.VoiceControl" |grep -E '^Status: ok' || hold companion_not_launched
 state=""
-for i in $(seq 1 22); do
-  state=$("${a[@]}" exec-out run-as "$qa" cat files/result.txt 2>/dev/null |tr -d '\r\n' || true)
-  [[ -n "$state" ]] && break
-  sleep 1
+pid_seen=0
+read_failure=0
+file_missing=0
+for _ in $(seq 1 25); do
+  if [[ "$("${a[@]}" shell pidof "$qa" |tr -d '\r')" =~ ^[0-9]+$ ]]; then pid_seen=1; fi
+  # Readiness is an exit code for the bounded run-as path, never exec-out stderr.
+  if ! "${a[@]}" shell run-as "$qa" test -s files/result.txt >/dev/null 2>&1; then
+    file_missing=1
+    sleep 1
+    continue
+  fi
+  if ! output=$("${a[@]}" shell run-as "$qa" cat files/result.txt 2>/dev/null); then
+    read_failure=1
+    sleep 1
+    continue
+  fi
+  candidate=$(printf '%s' "$output"|tr -d '\r')
+  if [[ "$candidate" =~ ^DOTQA_TTS_1:([A-Z0-9_]{10,48})$ ]]; then
+    state="${BASH_REMATCH[1]}"
+    break
+  fi
+  hold callback_protocol_invalid
 done
 case "$state" in
  CALLBACK_READY_CHECK_WAV) ;;
- "" ) hold callback_receipt_unavailable;;
+ "" ) if (( !pid_seen )); then hold started_guest_app_process_not_witnessed
+      elif ((read_failure)); then hold callback_file_read_failed
+      elif ((file_missing)); then hold callback_file_not_created
+      else hold callback_receipt_unavailable; fi;;
  NOT_OFFLINE|NO_TRUSTED_STOCK_ENGINE|ENGINE_NOT_READY|NO_INSTALLED_LOCAL_EN_VOICE|NO_COMPLETION_WITHIN_15S|SYNTHESIS_ERROR|CALLBACK_SCOPE_INVALID|SYNTHESIS_NOT_QUEUED) hold "$state";;
- *) hold unexpected_control_receipt;;
+ *) hold callback_value_not_allowlisted;;
 esac
 offline || hold guest_offline_not_reconfirmed
 # The file is temporary, fixed synthetic input only. Cap before pulling any bytes.

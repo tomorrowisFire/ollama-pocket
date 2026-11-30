@@ -31,7 +31,10 @@ public final class VoiceControl extends Activity {
         if (finished) return;
         finished = true;
         try {
-          Files.writeString(new File(getFilesDir(),"result.txt").toPath(),value+"\n",StandardCharsets.US_ASCII);
+          var resultDir=getFilesDir().toPath();
+          var staged=resultDir.resolve("result.tmp");
+          Files.writeString(staged,"DOTQA_TTS_1:"+value+"\n",StandardCharsets.US_ASCII);
+          Files.move(staged,resultDir.resolve("result.txt"),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (java.io.IOException ignored) { }
         if (tts != null) tts.shutdown();
     }
