@@ -1,0 +1,218 @@
+name: OnHand r17 exact owned R052 positive workflow UI
+on:
+  push:
+    branches: [qa/onhand-virtual-evaluation-v1]
+    paths: ['.github/workflows/onhand-r17-x86-positive-ui-qa.yml', 'onhand-qa/r17-x86-positive-ui/**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: onhand-r17-x86-positive-ui-qa
+  cancel-in-progress: false
+jobs:
+  native-x86:
+    if: github.ref == 'refs/heads/qa/onhand-virtual-evaluation-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Obtain exact public Rllama source compiled into the ARM candidate
+        uses: actions/checkout@v4
+        with:
+          repository: RadekParek/Rllama
+          ref: 92faea5eb34f3a1346a56146ce75b64df2821c2b
+          path: runtime
+          persist-credentials: false
+      - name: Obtain exact signed APK and verified QA driver snapshot
+        uses: actions/checkout@v4
+        with:
+          path: qa
+          persist-credentials: false
+      - name: Obtain the exact r051 C device probe source only
+        uses: actions/checkout@v4
+        with:
+          ref: 8379eee6723badb79f6d583d6fba4e18a31ec63e
+          path: appsrc
+          persist-credentials: false
+      - name: Acquire exact non-production APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$(python -c 'import json;print(json.load(open("qa/onhand-qa/r16-x86-deep-ui/r052-target.json"))["commit"])')" in
+            79f920069ecd5f5ab37a13c35130d8fce06eda1d) ;;
+            *) echo "Wrong exact r052 target"; exit 1;;
+          esac
+          python qa/scripts/onhand_qa_session.py acquire --target qa/onhand-qa/r16-x86-deep-ui/r052-target.json --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/onhand-ui-apk"
+      - name: Build an Android native x86_64 runtime from the exact source
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/onhand-qa" "$RUNNER_TEMP/go126"
+          test "$(git -C runtime rev-parse HEAD)" = 92faea5eb34f3a1346a56146ce75b64df2821c2b
+          test "$(git -C runtime status --porcelain --untracked-files=no)" = ""
+          curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --retry 2 --max-time 120   https://go.dev/dl/go1.26.10.linux-amd64.tar.gz -o "$RUNNER_TEMP/go126/toolchain.tar.gz"
+          echo "ccfe7ae822d2c2f41f4fe7c956199967a4dac22d0ee0d2b2bfdb440aab3b20c5  $RUNNER_TEMP/go126/toolchain.tar.gz"|sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/go126/toolchain.tar.gz" -C "$RUNNER_TEMP/go126"
+          export PATH="$RUNNER_TEMP/go126/go/bin:$PATH"
+          go version | grep -F 'go1.26.10 linux/amd64'
+          sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;27.2.12479018'
+          export ANDROID_NDK_HOME="$sdk/ndk/27.2.12479018" GOTOOLCHAIN=local GOFLAGS=-mod=readonly
+          overlay="$RUNNER_TEMP/onhand-r17-overlay"
+          PYTHONPATH="$GITHUB_WORKSPACE/qa/onhand-qa/r16-x86-deep-ui" python qa/onhand-qa/r17-x86-positive-ui/prepare_positive_observer.py runtime "$overlay"
+          echo "784deee3838e9334233038835cdc9386b4e8d39eaccc0cabce06a97431d815b5  $overlay/server/routes.go" | sha256sum -c -
+          python - "$GITHUB_WORKSPACE/runtime" "$overlay" <<'PYOVERLAY'
+          import json, sys
+          from pathlib import Path
+          base, overlay = map(Path, sys.argv[1:])
+          options = {"Replace": {str(base/name): str(overlay/name)
+                     for name in ("server/routes.go",)}}
+          (overlay/"overlay.json").write_text(json.dumps(options))
+          PYOVERLAY
+          gofmt -e "$overlay/server/routes.go" >/dev/null
+          export GOFLAGS="-mod=readonly -overlay=$overlay/overlay.json"
+          dest="$RUNNER_TEMP/rllama-x86"
+          mkdir -p "$dest"
+          (
+            cd runtime
+            export OLLAMA_ANDROID_JNI_LIBS_DIR="$dest/jni" OLLAMA_ANDROID_OUT_DIR="$dest/out"
+            export OLLAMA_ANDROID_ASSETS_LICENSE_DIR="$dest/licenses" OLLAMA_BUILD_PARALLEL=2
+            bash scripts/build_android.sh -a x86_64
+            go mod verify
+          )
+          src="$dest/jni/x86_64"
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so" "$src/"
+          for name in libollama.so libllama-server.so libc++_shared.so; do
+            test -s "$src/$name"
+            readelf -hW "$src/$name"|grep -F 'Advanced Micro Devices X86-64'
+            sha256sum "$src/$name" |awk -v n="$name" '{print $1"  "n}'
+          done > "$RUNNER_TEMP/onhand-qa/native-abi-hashes.txt"
+          go version -m "$src/libollama.so" > "$dest/build-info"
+          grep -F 'vcs.revision=92faea5eb34f3a1346a56146ce75b64df2821c2b' "$dest/build-info"
+          grep -F 'GOARCH=amd64' "$dest/build-info"
+          test -z "$(git -C runtime status --porcelain --untracked-files=no)"
+          printf '%s\n' 92faea5eb34f3a1346a56146ce75b64df2821c2b > "$RUNNER_TEMP/onhand-qa/upstream-commit.txt"
+      - name: Stage pinned larger public GGUF
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/onhand-model-fixture" "$RUNNER_TEMP/onhand-qa"
+          p="$RUNNER_TEMP/onhand-model-fixture/OnHandControl.gguf"
+          hash=2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d
+          url='https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/resolve/c6f2d396a5faa22c9722908d47e8da81a5d8cebc/SmolLM2-135M-Instruct-Q4_K_M.gguf'
+          if curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 130 --max-filesize 125000000 "$url" -o "$p.partial" &&
+             printf '%s  %s\n' "$hash" "$p.partial" | sha256sum -c --status; then
+            mv "$p.partial" "$p"
+            echo "ONHAND_QA_MODEL_FIXTURE=$p" >> "$GITHUB_ENV"
+            echo "pinned public fixture ready" > "$RUNNER_TEMP/onhand-qa/model-fixture-status.log"
+          else
+            rm -f "$p.partial"
+            echo "pinned fixture unavailable; no model substitution" > "$RUNNER_TEMP/onhand-qa/model-fixture-status.log"
+          fi
+      - name: Provision isolated API 35 native x86_64 emulator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/onhand-qa"
+          {
+            uname -m
+            test -c /dev/kvm
+            sudo chmod a+rw /dev/kvm
+            sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+            test -d "$sdk"
+            sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+            avdmanager="$sdk/cmdline-tools/latest/bin/avdmanager"
+            test -x "$sdkmanager"
+            test -x "$avdmanager"
+            echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+            echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+            export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+            "$sdkmanager" --version
+            # Use the same SDK root resolution as the existing successful Android builds.
+            yes | "$sdkmanager" --licenses >/dev/null || true
+            "$sdkmanager" --install 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64' 'build-tools;35.0.0'
+            # SDK and emulator must share the same explicit, runner-private AVD directory.
+            user_home="$RUNNER_TEMP/onhand-android-user"
+            avd_home="$user_home/avd"
+            mkdir -p "$avd_home"
+            export ANDROID_USER_HOME="$user_home" ANDROID_EMULATOR_HOME="$user_home" ANDROID_AVD_HOME="$avd_home"
+            echo "ANDROID_USER_HOME=$user_home" >> "$GITHUB_ENV"
+            echo "ANDROID_EMULATOR_HOME=$user_home" >> "$GITHUB_ENV"
+            echo "ANDROID_AVD_HOME=$avd_home" >> "$GITHUB_ENV"
+            printf 'no\n' | "$avdmanager" create avd --force --name OnHandQa35 --path "$avd_home/OnHandQa35.avd" --package 'system-images;android-35;google_apis;x86_64'
+            test -s "$avd_home/OnHandQa35.ini"
+            test -s "$avd_home/OnHandQa35.avd/config.ini"
+            "$sdk/emulator/emulator" -list-avds | grep -Fx OnHandQa35
+            "$sdk/emulator/emulator" -accel-check
+          } 2>&1 | tee "$RUNNER_TEMP/onhand-qa/provision.log"
+      - name: Build and verify an isolated CPU test derivative without touching production signing
+        run: |
+          set -euo pipefail
+          test "$(git -C appsrc rev-parse HEAD)" = 8379eee6723badb79f6d583d6fba4e18a31ec63e
+          test -z "$(git -C appsrc status --porcelain --untracked-files=no)"
+          staged="$RUNNER_TEMP/onhand-owned-x86"
+          mkdir -p "$staged"
+          native="$RUNNER_TEMP/rllama-x86/jni/x86_64"
+          llvm="$ANDROID_SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$llvm"/x86_64-linux-android26-clang -std=c11 -fPIC -O2 -shared -Wl,-z,max-page-size=16384 -o "$native/libdeviceprobe.so" appsrc/app/src/main/cpp/deviceprobe.c -ldl
+          "$llvm"/llvm-nm -D --defined-only "$native/libdeviceprobe.so" | grep -F ' Java_com_ollamapocket_app_ComputeProfiler_nativeNnapiDevicesV2'
+          tools="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          source="$RUNNER_TEMP/onhand-ui-apk/OnHand-AI-v0.12.0-Cooperative-ARM64.apk"
+          source_hash=647bfed4952e089972123b902f79b04a1a72f50c9ca31b49bb88997c9f08ea03
+          "$tools/apksigner" verify --print-certs "$source" | grep -Fx 'Signer #1 certificate SHA-256 digest: 708e528f6f167a059892a6d511078abdcb2af240537c0c096bfa21030045a5a2'
+          unzip -p "$source" 'lib/arm64-v8a/libollama.so' > "$staged/parent-arm-ollama.so"
+          echo "6199f0daa43b6a6f4ae6a1a7d23c6a9e48029a90dfafff5c900281431ae15ad0  $staged/parent-arm-ollama.so" | sha256sum -c -
+          # The exact ARM payload is already hash-verified. Its packaging changes ELF-header
+          # discovery, so check the unique, aligned Go inline build-information record directly.
+          python - "$staged/parent-arm-ollama.so" <<'PYBUILDINFO'
+          from pathlib import Path
+          import sys
+          data=Path(sys.argv[1]).read_bytes()
+          assert data[:6]==b"\x7fELF\x02\x01"
+          magic=b"\xff Go buildinf:"
+          at=data.find(magic)
+          assert at>=0 and at%16==0 and data.count(magic)==1
+          assert data[at+14:at+16]==bytes((8,2))
+          offset=at+32
+          def inline():
+              global offset
+              size=0
+              for shift in range(0,35,7):
+                  x=data[offset];offset+=1
+                  size|=(x&127)<<shift
+                  if x<128:break
+              else:raise ValueError("malformed Go build information size")
+              assert size<=65536 and offset+size<=len(data)
+              v=data[offset:offset+size];offset+=size
+              return v
+          assert inline()==b"go1.26.10"
+          lines=inline().splitlines()
+          for key in (b"GOARCH=arm64",b"GOOS=android",b"vcs.modified=false",
+                      b"vcs.revision=92faea5eb34f3a1346a56146ce75b64df2821c2b"):
+              assert lines.count(b"build\t"+key)==1
+          print("Pinned ARM source and toolchain in actual parent bytes verified.")
+          PYBUILDINFO
+          python qa/onhand-qa/isolate_x86_probe.py insert "$source" "$source_hash" "$staged/unsigned.apk" "$native"
+          "$tools/zipalign" -f -P 16 4 "$staged/unsigned.apk" "$staged/aligned.apk"
+          keytool -genkeypair -keystore "$staged/qa.p12" -storetype PKCS12 -storepass androidqaonly -keypass androidqaonly -alias synthetic -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=OnHand x86 ephemeral QA only'
+          "$tools/apksigner" sign --ks "$staged/qa.p12" --ks-pass pass:androidqaonly --key-pass pass:androidqaonly --ks-key-alias synthetic --out "$staged/OnHand-owned-CPU-QA.apk" "$staged/aligned.apk"
+          "$tools/apksigner" verify --verbose "$staged/OnHand-owned-CPU-QA.apk" | grep -E '^Verified using v2 scheme.*: true'
+          "$tools/zipalign" -c -P 16 4 "$staged/OnHand-owned-CPU-QA.apk"
+          "$tools/aapt" dump badging "$staged/OnHand-owned-CPU-QA.apk" > "$staged/badging.txt"
+          grep -Fx "native-code: 'x86_64'" "$staged/badging.txt"
+          grep -F "package: name='io.github.tomorrowisfire.aiinpocket'" "$staged/badging.txt"
+          python qa/onhand-qa/isolate_x86_probe.py verify "$source" "$source_hash" "$staged/OnHand-owned-CPU-QA.apk" "$native" > "$RUNNER_TEMP/onhand-qa/owned-abi-closure.json"
+      - name: Drive actual R052 long-context verified workflow
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          test "$ANDROID_AVD_HOME" = "$RUNNER_TEMP/onhand-android-user/avd"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx OnHandQa35
+          adb start-server >/dev/null
+          export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$GITHUB_WORKSPACE/qa/scripts:$GITHUB_WORKSPACE/qa/onhand-qa/r09-x86-order:$GITHUB_WORKSPACE/qa/onhand-qa/r051-x86-4xx:$GITHUB_WORKSPACE/qa/onhand-qa/r16-x86-deep-ui"
+          python qa/onhand-qa/r17-x86-positive-ui/ui_r17.py "$RUNNER_TEMP/onhand-qa/owned-abi-closure.json" "$RUNNER_TEMP/onhand-owned-x86/OnHand-owned-CPU-QA.apk" "$RUNNER_TEMP/onhand-r17-evidence"
+      - name: Preserve only the explicitly typed comparison result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnHand-r17-Offline-Positive-UI-Evidence
+          path: ${{ runner.temp }}/onhand-r17-evidence/r17-positive-ui.json
+          if-no-files-found: error
+          retention-days: 7
