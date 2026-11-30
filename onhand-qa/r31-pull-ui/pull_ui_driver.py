@@ -40,20 +40,48 @@ def observe(lane):
   if lane=='card' and done==CAPS:break
   time.sleep(.2)
  return done,failures
-def target_setup(c,apk,mode,d):
+def enter_models(read, find, present, tap, report, pause=time.sleep):
+ seen_states=set()
+ for _ in range(20):
+  try:ns=read()
+  except (OSError,ValueError,subprocess.SubprocessError):
+   pause(.2);continue
+  if present(ns,"Test advertisement"):
+   seen_states.add("debug_ad_visible")
+   p=find(ns,"CLOSE") or find(ns,"Close")
+   if p and "debug_ad_dismissed" not in seen_states:
+    tap(p);seen_states.add("debug_ad_dismissed")
+  elif present(ns,"Models"):
+   # Require a heading rather than a clickable drawer entry.
+   if (present(ns,'Recommended quantization based on RAM, storage, CPU and model size.') and
+       any(n.get('package')==q.PACKAGE and n.get('text')=='Models' and n.get('clickable')!='true' for n in ns)):
+    report.update(model_route=sorted(seen_states|{"model_page"}))
+    return
+   p=find(ns,"Models")
+   if p and "drawer_models_selected" not in seen_states:
+    tap(p);seen_states.add("drawer_models_selected")
+  else:
+   for label,flag in ((qa.APP_HOME,"home_landing_selected"),
+                      ("Open chat history and menu","drawer_opened")):
+    p=find(ns,label)
+    if p and flag not in seen_states:
+     tap(p);seen_states.add(flag);break
+  pause(.22)
+ report.update(model_route=sorted(seen_states))
+ raise Hold("MODEL_ROUTE_NOT_VISIBLE")
+
+def target_setup(c,apk,mode,d,evidence):
+ lane={'screen':mode}
+ evidence['observations'].append(lane)
  with guest(Path(os.environ['ANDROID_HOME'])):
   must(only_device()==[SER] and offline(),"DISPOSABLE_OFFLINE")
-  shell("wm","size","720x1600")
-  shell("wm","density","120")
+  lane['offline']=True
   d.mkdir()
   must(q.smoke(argparse.Namespace(commit=APP,apk_sha256=apk,apk=c.apk,out=d,
        execute_smoke=True,disposable_offline=True))==0,"INSTALL")
-  close=seen(lambda ns:contains(ns,"Test advertisement") or qa.only_control(ns,"Open chat history and menu"),
-        "OWN_STARTUP",tries=24)
-  qa.close_known_startup_dialog(SER,close)
-  click('Open chat history and menu','OWN_HOME_MENU')
-  click('Models','OWN_MODELS_ACTION')
-  seen(lambda ns:contains(ns,'Models'),'OWN_MODEL_PAGE')
+  lane['apk_smoke']=True
+  enter_models(lambda:qa.ui_nodes(SER),qa.only_control,contains,
+     lambda p:qa.tap(SER,p),lane)
   click('Advanced · Enter model tag ▾','MANUAL_MODEL_TAG',find=True)
   p=locate('Models',editable,already_scoped=True)
   must(p,"OWN_TAG_FIELD");qa.tap(SER,p)
@@ -81,7 +109,7 @@ def target_setup(c,apk,mode,d):
   must(failed==1 and offline(),"NO_CONFIRMED_INSTALL")
   inventory,_reason=qa.local_inventory(SER)
   must(inventory==set(),"EMPTY_FIXTURE_INVENTORY")
-  return {'screen':mode,'digest':True,'registration_pending':True,'installation_refused':True,'inventory_empty':True,'offline':True}
+  lane.update(digest=True,registration_pending=True,installation_refused=True,inventory_empty=True)
 def main(a):
  a.out.mkdir()
  evidence={'status':'HELD','scope':SCOPE,'observations':[]}
@@ -90,7 +118,7 @@ def main(a):
   must(v['app_parent']==APP and v['source_apk']==ARM and apk==v['cpu_only_x86_probe']
    and v['scope']==SCOPE and set(v['native_digest'])=={'lib/x86_64/'+x for x in PAYLOAD},"APK_PINS")
   for mode in ("detail","card"):
-   evidence['observations'].append(target_setup(a,apk,mode,a.out/('smoke-'+mode)))
+   target_setup(a,apk,mode,a.out/('smoke-'+mode),evidence)
   evidence.update(status='MEASURED',app_parent=APP,arm_parent=ARM,derivative_sha256=apk)
  except (Hold,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
   evidence['reason']=str(e) if isinstance(e,Hold) and re.fullmatch(r'[A-Z_]{1,64}',str(e)) else type(e).__name__
