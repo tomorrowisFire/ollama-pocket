@@ -49,25 +49,48 @@ def seen(f,why,tries=16):
     must(n is not None,why)
     return n
 
-def locate(title,f):
-    for _ in range(7):
-        ns=qa.ui_nodes(SER)
-        if qa.own_text(ns,title):
-            p=f(ns)
-            if p is not None and p is not False:return p
-        q.adb("-s",SER,"shell","input","swipe","500","1000","500","520","230",timeout=8)
-        time.sleep(.45)
+def scroll_box(ns):
+    own=[n for n in ns if n.get("package")==q.PACKAGE]
+    rs={qa.rect_of(n) for n in own if n.get("scrollable")=="true" and n.get("class","").endswith("ScrollView")}
+    return min((r for r in rs if r and r[2]-r[0]>=160 and r[3]-r[1]>=150),
+               key=lambda r:((r[2]-r[0])*(r[3]-r[1]),r),default=None)
+
+def locate(title,f,*,up_first=False,already_scoped=False,read=None,swipe=None,sleep=time.sleep):
+    # A scroll can move the heading away. Latch the exact on-screen title
+    # for this one operation; never reuse from another screen or app package.
+    if read is None:read=lambda:qa.ui_nodes(SER)
+    if swipe is None:swipe=lambda x,y,z:shell("input","swipe",str(x),str(y),str(x),str(z),"330",timeout=8)
+    scoped=already_scoped
+    for up in (up_first,not up_first):
+        last=None
+        for _ in range(10):
+            ns=read()
+            own=[n for n in ns if n.get("package")==q.PACKAGE]
+            if not own:return None
+            if qa.own_text(ns,title):scoped=True
+            if not scoped:return None
+            out=f(ns)
+            if out is not None and out is not False:return out
+            box=scroll_box(ns)
+            if box is None:break
+            key=tuple((n.get("text"),n.get("content-desc"),n.get("bounds")) for n in own)
+            if key==last:break
+            last=key
+            x1,y1,x2,y2=box;x=x1+4*(x2-x1)//5
+            top=y1+(y2-y1)//5;bottom=y2-(y2-y1)//5
+            swipe(x,top if up else bottom,bottom if up else top)
+            sleep(.38)
     return None
 
-def button(title,label):
-    p=locate(title,lambda n:qa.only_control(n,label))
-    must(p,"BUTTON")
+def button(title,label,reason,*,already_scoped=False):
+    p=locate(title,lambda n:qa.only_control(n,label),already_scoped=already_scoped)
+    must(p,reason)
     qa.tap(SER,p)
 
 def open_workflow():
     n=seen(lambda z:qa.only_control(z,"Chat tools"),"WORKBENCH_MISSING")
     qa.tap(SER,qa.only_control(n,"Chat tools"))
-    button("AI workbench","Automation · Build local workflows and review AI conference reports.")
+    button("AI workbench","Automation · Build local workflows and review AI conference reports.","WORKBENCH_AUTOMATION")
     n=seen(lambda z:qa.android_picker_choice(z,"Automation",WORKFLOW)[0] is not None,"WORKFLOW_CHOICE")
     qa.tap(SER,qa.android_picker_choice(n,"Automation",WORKFLOW)[0])
     seen(lambda z:qa.own_text(z,WORKFLOW),"WORKFLOW_SCREEN")
@@ -99,17 +122,13 @@ def confirm_plan_readback():
     # The soft keyboard can push the long multiline edit control out of the viewport.
     hide_keyboard()
     final="PLAN_NOT_VISIBLE"
-    for direction in (1,-1):
-        for _ in range(5):
-            ns=qa.ui_nodes(SER)
-            if qa.own_text(ns,WORKFLOW):
-                state=plan_field_state(ns)
-                if state=="PLAN_EXACT":return
-                if state!="PLAN_NOT_VISIBLE":final=state
-            start,end=(995,465) if direction==1 else (465,995)
-            q.adb("-s",SER,"shell","input","swipe","500",str(start),"500",str(end),"240",timeout=8)
-            time.sleep(.45)
-    raise Hold(final)
+    def review(ns):
+        nonlocal final
+        state=plan_field_state(ns)
+        if state=="PLAN_EXACT":return True
+        if state!="PLAN_NOT_VISIBLE":final=state
+        return None
+    must(locate(WORKFLOW,review,already_scoped=True,up_first=True) is True,final)
 
 def consent(n):
     if not qa.own_text(n,"Start new run"):return None
@@ -175,7 +194,7 @@ def main(a):
                                 for n in z),"PLAN_FOCUS")
             shell_text(SPEC)
             confirm_plan_readback()
-            button(WORKFLOW,"Start new run")
+            button(WORKFLOW,"Start new run","START_NEW_RUN_CONTROL",already_scoped=True)
             n=seen(consent,"CONFIRMATION");qa.tap(SER,consent(n))
             stage="DEEP_BLOCKED"
             n=seen(blocked,"NOT_BLOCKED",tries=45)
@@ -189,8 +208,9 @@ def main(a):
             n=seen(lambda z:qa.own_text(z,"Test advertisement") or qa.only_control(z,"Chat tools"),"COLD_HOME")
             qa.close_known_startup_dialog(SER,n)
             open_workflow()
-            n=seen(blocked,"COLD_BLOCKED")
-            must(blocked(n)==final,"COLD_RESULT_CHANGED")
+            cold=locate(WORKFLOW,blocked,already_scoped=True)
+            must(cold is not None,"COLD_BLOCKED")
+            must(cold==final,"COLD_RESULT_CHANGED")
             r["cold_preserved"]=True
             stage="ORDINARY"
             # Back returns from the workflow dialog; default local chat remains selected.
