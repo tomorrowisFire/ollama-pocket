@@ -16,9 +16,28 @@ from payload_recipe import approved_pair
 SER="emulator-5554"
 def shell(*args,timeout=12):
     return q.adb("-s",SER,"shell",*args,timeout=timeout)
-def offline():
-    return [shell("settings","get","global",key)
-            for key in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"]
+def establish_offline(shell_fn, sleep_fn=time.sleep):
+    """Mirror the proven R08 disposable guest setup, then independently read back all flags."""
+    shell_fn("cmd","connectivity","airplane-mode","enable")
+    shell_fn("svc","wifi","disable")
+    shell_fn("svc","data","disable")
+    keys=("airplane_mode_on","wifi_on","mobile_data")
+    for _ in range(30):
+        state=tuple(shell_fn("settings","get","global",key) for key in keys)
+        if state==("1","0","0"):
+            return
+        # Only change the verified wiped emulator's settings, after real radio disables.
+        # An unset mobile-data preference does not consistently converge on fresh API 35.
+        shell_fn("svc","wifi","disable")
+        shell_fn("svc","data","disable")
+        if state[1]=="null":
+            shell_fn("settings","put","global","wifi_on","0")
+        shell_fn("settings","put","global","mobile_data","0")
+        sleep_fn(2)
+    keys_readback=tuple(shell_fn("settings","get","global",key) for key in keys)
+    if keys_readback!=("1","0","0"):
+        stage=("OFFLINE_AIRPLANE_READBACK","OFFLINE_WIFI_READBACK","OFFLINE_DATA_READBACK")
+        raise Hold(next(code for got,want,code in zip(keys_readback,("1","0","0"),stage) if got!=want))
 
 def only_device():
     return [line.split()[0] for line in q.adb("devices",timeout=8).splitlines()[1:]
@@ -51,16 +70,7 @@ def guest(sdk):
                 time.sleep(2)
             else:
                 raise Hold("PHONE_SERVICE")
-            shell("cmd","connectivity","airplane-mode","enable")
-            for _ in range(30):
-                shell("svc","wifi","disable")
-                shell("svc","data","disable")
-                if shell("settings","get","global","wifi_on")=="null":
-                    shell("settings","put","global","wifi_on","0")
-                if offline():break
-                time.sleep(2)
-            else:
-                raise Hold("OFFLINE_SETUP")
+            establish_offline(shell)
             must(only_device()==[SER],"DEVICE_AMBIGUOUS")
             yield
         finally:
