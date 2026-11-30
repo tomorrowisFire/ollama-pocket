@@ -31,6 +31,14 @@ def synthetic_input_command(a,b,*,initial_newline=False):
 def exact_plan(n):
     return "\n".join(row(i) for i in range(1,n+1))
 
+def expected_plan(ordered, raw=False):
+    need(len(ordered)==3 and sorted(ordered)==[1,2,3],"invalid_owned_order")
+    if raw:
+        return "\n".join(row(i) for i in ordered)
+    # WorkflowPlanEditor.line on the pinned build serializes same semantics
+    # as "prompt | @contains:value", not the shorthand typed on entry.
+    return "\n".join(f"QAstep{i:02d} | @contains:result{i:02d}" for i in ordered)
+
 def field(nodes,text):
     match=[qa.rect_of(n) for n in nodes if n.get("package")==q.PACKAGE and n.get("class")=="android.widget.EditText" and
            n.get("enabled")=="true" and n.get("text")==text]
@@ -129,14 +137,11 @@ def probe():
             return locate(EDITOR,lambda z:True if field(z,f"result{ordinal:02d}") else None)
         def draft_nodes(ns,ordered,require_raw=False):
             if not qa.own_text(ns,WORKFLOW):return None
-            desired=[(f"QAstep{x:02d}",f"result{x:02d}") for x in ordered]
-            out=[]
-            for n in ns:
-                if n.get("package")!=q.PACKAGE or n.get("class")!="android.widget.EditText":continue
-                content=n.get("text","")
-                lines=[tuple(part.strip() for part in line.split("|")) for line in content.split("\n")]
-                if lines==desired and (not require_raw or content==exact_plan(3)):out.append(n)
+            desired=expected_plan(ordered,require_raw)
+            out=[n for n in ns if n.get("package")==q.PACKAGE and
+                 n.get("class")=="android.widget.EditText" and n.get("text")==desired]
             return True if len(out)==1 else None
+
         stage="original_three_workflow_draft"
         start=locate(WORKFLOW,lambda z:field(z,FIELD),True)
         need(start is not None,"blank_plan_field_missing")
