@@ -1095,6 +1095,7 @@
     <string name="knowledge_manual">로컬에 보관할 텍스트를 입력하거나 붙여넣으세요. 수동 자료이며 원본 파일 출처를 검증하지 않습니다.</string>
     <string name="knowledge_text">자료 원문</string>
     <string name="knowledge_review">저장할 원문 확인</string>
+    <string name="knowledge_review_request">질문과 근거 발췌문 확인</string>
     <string name="knowledge_review_notice">아래 제목과 원문 전체를 확인하세요. 저장하면 해당 자료만 로컬에 보관하며 메시지는 전송하지 않습니다.</string>
     <string name="knowledge_id">자료 ID: %1$s</string>
     <string name="knowledge_delete_notice">저장된 자료를 삭제할까요? 다른 파일·대화·프로젝트는 변경하지 않습니다.</string>

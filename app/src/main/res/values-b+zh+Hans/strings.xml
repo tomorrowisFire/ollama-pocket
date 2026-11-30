@@ -1095,6 +1095,7 @@
     <string name="knowledge_manual">输入或粘贴要本地保存的文本。这是手动资料，并非经过验证的文件来源。</string>
     <string name="knowledge_text">资料原文</string>
     <string name="knowledge_review">确认准确内容</string>
+    <string name="knowledge_review_request">核对问题与引用摘录</string>
     <string name="knowledge_review_notice">请确认以下完整标题和文本。保存仅在本地保存此资料，不发送消息。</string>
     <string name="knowledge_id">资料ID：%1$s</string>
     <string name="knowledge_delete_notice">删除此资料？其他文件、对话和项目不会更改。</string>

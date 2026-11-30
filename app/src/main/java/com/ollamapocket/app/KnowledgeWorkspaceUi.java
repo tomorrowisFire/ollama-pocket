@@ -247,7 +247,7 @@ final class KnowledgeWorkspaceUi {
         reset();label(s(R.string.knowledge_answer_notice),false);label(s(R.string.model_label)+": "+answerModel,false);
         EditText query=field(R.string.knowledge_query,previousQuery,KnowledgeLibrary.MAX_QUERY,false);
         EditText question=field(R.string.knowledge_question,previousQuestion,KnowledgeAnswerPolicy.MAX_QUESTION,true);
-        button(R.string.knowledge_review,()->{
+        button(s(R.string.knowledge_review_request),true,()->{
             if(!answerEligible.getAsBoolean()){status(R.string.busy);return;}
             final String q=query.getText().toString(),goal=question.getText().toString();
             final KnowledgeLibrary.State state=snapshot.value;
@@ -255,7 +255,7 @@ final class KnowledgeWorkspaceUi {
                 if(plan.excerpts.isEmpty()){status(R.string.knowledge_no_evidence);return;}
                 answerReview(plan);
             },error->status(R.string.project_invalid));
-        });
+        },WorkbenchVisualPolicy.Role.PRIMARY);
         button(R.string.project_back,this::root);button(R.string.close,this::pause);
     }
     private void evidence(KnowledgeAnswerPolicy.Plan plan){

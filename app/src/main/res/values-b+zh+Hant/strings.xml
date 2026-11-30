@@ -1095,6 +1095,7 @@
     <string name="knowledge_manual">輸入或貼上要本機儲存的文字。這是手動資料，並非經過驗證的檔案來源。</string>
     <string name="knowledge_text">資料原文</string>
     <string name="knowledge_review">確認完整內容</string>
+    <string name="knowledge_review_request">核對問題與引用摘錄</string>
     <string name="knowledge_review_notice">請確認以下完整標題和文字。儲存僅在本機儲存此資料，不傳送訊息。</string>
     <string name="knowledge_id">資料ID：%1$s</string>
     <string name="knowledge_delete_notice">刪除此資料？其他檔案、對話和專案不會變更。</string>

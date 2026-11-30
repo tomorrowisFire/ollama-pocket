@@ -541,6 +541,12 @@ def audit_r054a(prior, after):
     return bad
 
 
+R056_REVISION = "F12-r056-knowledge-review-action-label"
+R056_BASELINE = "8d55b1ae0685f84dee0002ba79afa3abc7bd5da2"
+R056_MODIFY = {'app/src/main/java/com/ollamapocket/app/KnowledgeWorkspaceUi.java': ('ffbe64ec90175bbe4c851fb90d381ac63abe334f', '340c1aa1a7e060f6907066fe60f2a805992ddd9a'), 'app/src/main/res/values-b+zh+Hans/strings.xml': ('a6d56309ba22bc42d4a25aa20b9b77a905bda97f', '63209c4cc1f87ea86b7099e76ccb2a72c2254428'), 'app/src/main/res/values-b+zh+Hant/strings.xml': ('be1002f7831203d9a2f15362b2ed2fecda421a46', 'f6e989f739f502ed6d0045996a5c8489c1fe38c1'), 'app/src/main/res/values-ja/strings.xml': ('e38be5897ee125f19081a284a47548cd629d1019', 'fdbd5b6983617e72248b47912c0ae87909cb6b22'), 'app/src/main/res/values-ko/strings.xml': ('9ab67ec2fb01649452891b1d2a1cead3e2cc1626', '49124042eef04c540c77091345e3c28b9e7ed0e8'), 'app/src/main/res/values/strings.xml': ('a29d53f545e7e9e1c191480bf0e901e0ac265574', '6dce2e7991065bd676eda543f224d186a1c14fc0')}
+R056_CONTROLS = {'docs/on-hands-native-checkpoint.json': '8999ddeb3b34630e3a4c29c30b633f3f5f4602b8', 'scripts/test_f11_scope.py': 'db58d8808d30e5b26360ff2597227181e0819cdd'}
+
+
 def audit_r055(prior, after):
     failures=audit(prior,after,frozenset(R055_MODIFY)|frozenset(R055_CONTROLS),frozenset(R055_ADD))
     for path,(old_sha,new_sha) in R055_MODIFY.items():
@@ -552,6 +558,17 @@ def audit_r055(prior, after):
     for path,old_sha in R055_CONTROLS.items():
         if prior.get(path)!=("100644","blob",old_sha) or after.get(path,())[:2]!=("100644","blob") or after.get(path)==prior.get(path):
             failures.append("r055 control identity mismatch: "+path)
+    return failures
+
+
+def audit_r056(prior, after):
+    failures = audit(prior, after, frozenset(R056_MODIFY) | frozenset(R056_CONTROLS), frozenset())
+    for path, (old_sha, new_sha) in R056_MODIFY.items():
+        if prior.get(path) != ("100644", "blob", old_sha) or after.get(path) != ("100644", "blob", new_sha):
+            failures.append("r056 localized label must match the exact reviewed delta: " + path)
+    for path, old_sha in R056_CONTROLS.items():
+        if prior.get(path) != ("100644", "blob", old_sha) or after.get(path, ())[:2] != ("100644", "blob") or after.get(path) == prior.get(path):
+            failures.append("r056 control identity mismatch: " + path)
     return failures
 
 
@@ -622,24 +639,25 @@ def main():
             prior42=read_tree(R042_BASELINE)
             failures.extend(audit_r041(prior41,prior42))
             failures.extend(audit_r042(prior42,after))
-        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION):
+        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION):
             revision=checkpoint.get("revision")
-            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r045=revision in (R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r046=revision in (R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r047=revision in (R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r048=revision in (R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r049=revision in (R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r050=revision in (R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r051=revision in (R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r052=revision in (R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r053=revision in (R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION)
-            r054=revision in (R054_REVISION,R054A_REVISION,R055_REVISION)
-            r054a=revision in (R054A_REVISION,R055_REVISION)
-            r055=revision==R055_REVISION
-            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE,R047_REVISION:R047_BASELINE,R048_REVISION:R048_BASELINE,R049_REVISION:R049_BASELINE,R050_REVISION:R050_BASELINE,R051_REVISION:R051_BASELINE,R052_REVISION:R052_BASELINE,R053_REVISION:R053_BASELINE,R054_REVISION:R054_BASELINE,R054A_REVISION:R054A_BASELINE,R055_REVISION:R055_BASELINE}
+            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r045=revision in (R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r046=revision in (R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r047=revision in (R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r048=revision in (R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r049=revision in (R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r050=revision in (R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r051=revision in (R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r052=revision in (R052_REVISION,R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r053=revision in (R053_REVISION,R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r054=revision in (R054_REVISION,R054A_REVISION,R055_REVISION,R056_REVISION)
+            r054a=revision in (R054A_REVISION,R055_REVISION,R056_REVISION)
+            r055=revision in (R055_REVISION,R056_REVISION)
+            r056=revision==R056_REVISION
+            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE,R047_REVISION:R047_BASELINE,R048_REVISION:R048_BASELINE,R049_REVISION:R049_BASELINE,R050_REVISION:R050_BASELINE,R051_REVISION:R051_BASELINE,R052_REVISION:R052_BASELINE,R053_REVISION:R053_BASELINE,R054_REVISION:R054_BASELINE,R054A_REVISION:R054A_BASELINE,R055_REVISION:R055_BASELINE,R056_REVISION:R056_BASELINE}
             if checkpoint.get("priorCandidate") != expected_prior[revision]:
-                print("Source scope: BLOCKED (r043/r044/r045/r046/r047/r048/r049/r050/r051/r052/r053/r054/r054a/r055 predecessor identity)")
+                print("Source scope: BLOCKED (r043/r044/r045/r046/r047/r048/r049/r050/r051/r052/r053/r054/r054a/r055/r056 predecessor identity)")
                 return 1
             for ancestor, successor in zip((F12_BASELINE,R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE),
                                            (R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE,head)):
@@ -719,7 +737,14 @@ def main():
                                                                 git("merge-base", "--is-ancestor", R055_BASELINE, head)
                                                                 prior55=read_tree(R055_BASELINE)
                                                                 failures.extend(audit_r054a(prior54a,prior55))
-                                                                failures.extend(audit_r055(prior55,after))
+                                                                if r056:
+                                                                    git("merge-base", "--is-ancestor", R055_BASELINE, R056_BASELINE)
+                                                                    git("merge-base", "--is-ancestor", R056_BASELINE, head)
+                                                                    prior56=read_tree(R056_BASELINE)
+                                                                    failures.extend(audit_r055(prior55,prior56))
+                                                                    failures.extend(audit_r056(prior56,after))
+                                                                else:
+                                                                    failures.extend(audit_r055(prior55,after))
                                                             else:
                                                                 failures.extend(audit_r054a(prior54a,after))
                                                         else:
