@@ -168,7 +168,8 @@ def probe():
             if not qa.only_control(ns,tools):
                 qa.tap(S,qa.only_control(ns,back))
                 seen(lambda n:qa.only_control(n,tools),"home_after_locale_not_found")
-        sh("input","keyevent","KEYCODE_BACK")
+        phase="close_initial_noncancelable_project"
+        press(LABELS[loc][4])
         go_home()
         value=qa.LOCALES["en"][3]
         current="en"
@@ -195,7 +196,8 @@ def probe():
             need(locate(lambda n:qa.own_text(n,V1)) is True,"cancel_mutated_history")
             r["locale_results"][loc]={"old_preview":True,"translated_provider_warning":True,"no_file_on_cancel":True}
             r["steps"].append("Historical bytes and explicit canceled review checked in "+loc)
-            sh("input","keyevent","KEYCODE_BACK")
+            phase="close_"+nxt.lower().replace("-","_")
+            press(LABELS[loc][4])
             go_home()
         phase="restore_original"
         ok,_=qa.language_transition(S,current,value,qa.LOCALES[current][3],"en",qa.LOCALES["en"][3])
