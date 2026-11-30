@@ -5074,7 +5074,7 @@ public final class MainActivity extends Activity {
 
     private void clearExportRequest(){exportScope="";exportDigest="";exportModel="";exportJson=false;}
     private boolean chatExportOccupied(){
-        return !exportScope.isEmpty()||chatExportWriting||artifactExportPending!=null||projectExportPending!=null||artifactExportWriting||artifactExportReview!=null;
+        return !exportScope.isEmpty()||chatExportWriting||artifactExportPending!=null||artifactExportWriting||artifactExportReview!=null||projectExportPending!=null;
     }
     private void chooseChatExport(){
         if(chatExportOccupied()){toast(getString(R.string.busy));return;}
@@ -5146,7 +5146,7 @@ public final class MainActivity extends Activity {
     }
     private boolean canExportArtifact(boolean projectModal,java.util.function.BooleanSupplier guard){
         return foreground&&!guestOnly&&!isFinishing()&&!isDestroyed()&&activeTab==0&&!isUiBusy(projectModal)&&
-            artifactExportPending==null&&projectExportPending==null&&!artifactExportWriting&&exportScope.isEmpty()&&!chatExportWriting&&guard.getAsBoolean();
+            artifactExportPending==null&&!artifactExportWriting&&exportScope.isEmpty()&&!chatExportWriting&&guard.getAsBoolean()&&projectExportPending==null;
     }
     void requestArtifactExport(ArtifactFileExport payload){
         requestArtifactExport(payload,()->true,false,false,null);
@@ -5184,11 +5184,11 @@ public final class MainActivity extends Activity {
         WorkbenchWindow.fitCompact(this,review);
     }
     private void finishArtifactExport(int result,Intent data){
-        final ArtifactFileExport payload=artifactExportPending;
+        final ArtifactFileExport inMemory=artifactExportPending;
         final PendingProjectExport source=projectExportPending;
         artifactExportPending=null;projectExportPending=null;
         if(result!=RESULT_OK)return;
-        if((payload==null&&source==null)||(source!=null&&cloudMode)||guestOnly||isFinishing()||isDestroyed()||artifactExportWriting||
+        if((inMemory==null&&source==null)||(source!=null&&cloudMode)||guestOnly||isFinishing()||isDestroyed()||artifactExportWriting||
             chatExportWriting||!exportScope.isEmpty()||data==null||data.getData()==null||!"content".equals(data.getData().getScheme())){
             toast(getString(R.string.artifact_file_export_expired));return;
         }
@@ -5197,16 +5197,16 @@ public final class MainActivity extends Activity {
             io.execute(()->{
                 int message=R.string.artifact_file_export_failed;
                 try{
-                    ArtifactFileExport selected=payload;
-                    if(selected==null){
+                    ArtifactFileExport payload=inMemory;
+                    if(payload==null){
                         ProjectLibrary.State snapshot=new ProjectStore(getApplicationContext()).read().value;
                         ProjectLibrary.Version exact=snapshot.project(source.projectId)
                             .artifact(source.artifactId).version(source.ordinal);
-                        selected=source.verify(exact.text);
+                        payload=source.verify(exact.text);
                     }
                     if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException("Export interrupted");
                     try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
-                        selected.writeTo(out);
+                        payload.writeTo(out);
                     }
                     // Closing the provider is part of the operation; interrupted work is not success.
                     if(!Thread.currentThread().isInterrupted())message=R.string.artifact_file_export_done;
