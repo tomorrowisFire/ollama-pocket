@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "commit": "79f920069ecd5f5ab37a13c35130d8fce06eda1d",
+  "run_id": 46423414966,
+  "artifact_id": 15381190399,
+  "artifact_name": "AI-in-Pocket-Cooperative-RPC-APK",
+  "apk_name": "OnHand-AI-v0.12.0-Cooperative-ARM64.apk",
+  "apk_sha256": "647bfed4952e089972123b902f79b04a1a72f50c9ca31b49bb88997c9f08ea03"
+}
