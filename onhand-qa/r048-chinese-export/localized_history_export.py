@@ -80,7 +80,7 @@ def probe():
     phase="isolated_guest"
     loc="en"
     r["locale_results"]={}
-    r["scope"]="Actual Android exact historical local export preview and cancellation through Simplified/Traditional Chinese. Synthetic data only; no OnHand overall grade, API, user content or sync."
+    r["scope"]="Actual Android r048 Chinese historical export preview and cancellation in both scripts, positive exact local Downloads write in Traditional Chinese only. Synthetic data; no cloud or sync."
     def sh(*a):return q.adb("-s",S,"shell",*a,timeout=10)
     def offline():
         devices=[x.split()[0] for x in q.adb("devices").splitlines()[1:] if len(x.split())>=2 and x.split()[1]=="device"]
@@ -196,6 +196,45 @@ def probe():
             need(locate(lambda n:qa.own_text(n,V1)) is True,"cancel_mutated_history")
             r["locale_results"][loc]={"old_preview":True,"translated_provider_warning":True,"no_file_on_cancel":True}
             r["steps"].append("Historical bytes and explicit canceled review checked in "+loc)
+            if loc=="zh-Hant":
+                phase="hant_explicit_local_write"
+                press(LABELS[loc][6])
+                def confirm_btn(nodes):
+                    for label in ("確定","確認","OK","Ok"):
+                        p=qa.only_control(nodes,label)
+                        if p:return p
+                    return None
+                v=seen(lambda z:localized_review(z,loc) and confirm_btn(z),"hant_guarded_confirm_missing")
+                filename,size=localized_review(v,loc)
+                need(size==len(V1.encode()) and filename!=f and no_local_file(filename),"hant_selected_old_version_or_collision")
+                qa.tap(S,confirm_btn(v))
+                picker=seen(lambda z:any(a.get("package") in DOCS for a in z),"hant_no_android_picker")
+                if not local_downloads_picker(picker,filename):
+                    root_selector=doc_control(picker,"Show roots")
+                    need(root_selector is not None,"scoped_local_downloads_root_unavailable")
+                    qa.tap(S,root_selector)
+                    roots=seen(lambda z:doc_control(z,"Downloads"),"scoped_local_downloads_not_seen")
+                    qa.tap(S,doc_control(roots,"Downloads"))
+                picker=seen(lambda z:local_downloads_picker(z,filename),"scoped_local_picker_absent")
+                offline()
+                qa.tap(S,doc_control(picker,"Save") or doc_control(picker,"SAVE"))
+                # Filename is allowlisted by the exact named, local picker after it matched source review.
+                need(bool(FILE.fullmatch(filename)),"bad_synthetic_filename")
+                expected=hashlib.sha256(V1.encode()).hexdigest()
+                code=f"'test -f /sdcard/Download/{filename} && sha256sum /sdcard/Download/{filename} || true'"
+                for _ in range(18):
+                    if sh("sh","-c",code).split()[:1]==[expected]:break
+                    time.sleep(.5)
+                else:raise ValueError("hant_local_bytes_mismatch")
+                need(no_local_file(f),"canceled_target_still_absent")
+                phase="hant_after_local_save_history"
+                # Native export dismisses this workspace. Re-open via main UI; do not relaunch with adb.
+                go_home()
+                workbench();press(P);press(A)
+                need(locate(lambda n:qa.own_text(n,V2)) is True,"current_unchanged_after_local_export")
+                old_view()
+                r["locale_results"][loc].update(exact_local_historical_bytes=True,current_version_unchanged=True)
+                r["steps"].append("Traditional Chinese explicit local Downloads save wrote exactly the older synthetic version. Both source versions re-opened.")
             phase="close_"+nxt.lower().replace("-","_")
             press(LABELS[loc][4])
             go_home()
