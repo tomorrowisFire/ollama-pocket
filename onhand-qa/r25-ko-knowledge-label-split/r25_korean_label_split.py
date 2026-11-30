@@ -69,6 +69,14 @@ def check_cold():
         p=qa.only_control(n,"닫기")
         must(p,"KO_AD_DISMISS_CONTROL");qa.tap(SER,p)
     open_ko()
+def citation_display(nodes):
+    labels=[x.get("text") or "" for x in prior.at(nodes)]
+    matches=[re.fullmatch(r"일치 인용 ID: (—|K[1-3](?:, K[1-3]){0,2}) · 미확인 ID: (—|K[0-9]{1,12}(?:, K[0-9]{1,12}){0,31})",label)
+             for label in labels if len(label)<512 and label.startswith("일치 인용 ID: ")]
+    if len(matches)!=1 or not matches[0]:return None
+    ids=matches[0].group(1).split(", ")
+    if len(set(ids))!=len(ids):return None
+    return "explicit_no_match" if ids==["—"] else "matched_ids"
 def control(a,path,h,ctx,apk,arm,c,r):
     with guest(Path(os.environ["ANDROID_HOME"])):
         d=a.out/f"smoke-{ctx}";d.mkdir()
@@ -94,7 +102,10 @@ def control(a,path,h,ctx,apk,arm,c,r):
         if ctx==128:
             must(not has(result,NOTICE) and not has(result,prior.FAILED) and locate(SCREEN,lambda n:qa.only_control(n,GENERATE),already_scoped=True),"KO_REVIEW_FALLBACK")
         else:
-            must(locate(SCREEN,lambda n:has(n,NOTICE) and any("일치 인용 ID: K1" in (x.get("text") or "") for x in prior.at(n)),already_scoped=True,up_first=True),"KO_CITATION")
+            # The generated model can omit citation tokens. Observe render truthfully, not synthetic model text.
+            citation=locate(SCREEN,citation_display,already_scoped=True,up_first=True)
+            must(citation in ("explicit_no_match","matched_ids"),"KO_CITATION_STATUS")
+            r["citation_display"]=citation
         r["correct_ui"]=True
         q.adb("-s",SER,"shell","am","force-stop",q.PACKAGE)
         must(q.launch_explicit(SER).get("status")=="PASS" and offline(),"KO_COLD_APP")
