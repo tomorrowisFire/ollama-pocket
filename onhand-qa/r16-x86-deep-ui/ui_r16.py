@@ -72,9 +72,44 @@ def open_workflow():
     qa.tap(SER,qa.android_picker_choice(n,"Automation",WORKFLOW)[0])
     seen(lambda z:qa.own_text(z,WORKFLOW),"WORKFLOW_SCREEN")
 
-def shell_text(s):
+def input_chunks(s):
     must(s in (SPEC,ORDINARY),"SYNTHETIC_INPUT_ONLY")
-    shell("input text "+shlex.quote(s.replace(" ","%s")),timeout=25)
+    if s==ORDINARY:return (ORDINARY,)
+    parts=(DEEP.removesuffix(" pebble"*160),)+(" pebble"*8,)*20+(" | @minchars:1",)
+    must("".join(parts)==s and all(1<=len(i)<=64 for i in parts),"PLAN_CHUNKS")
+    return parts
+
+def shell_text(s,write=shell):
+    for part in input_chunks(s):
+        write("input text "+shlex.quote(part.replace(" ","%s")),timeout=25)
+
+PLAN_HINT="Prompt | verifier (one step per line)"
+
+def plan_field_state(ns):
+    own=[n for n in ns if n.get("package")==q.PACKAGE and n.get("class")=="android.widget.EditText"
+         and n.get("enabled")=="true"]
+    if len(own)!=1:return "PLAN_NOT_VISIBLE"
+    v=own[0].get("text") or ""
+    if v in ("",PLAN_HINT):return "PLAN_EMPTY"
+    if v==SPEC:return "PLAN_EXACT"
+    if SPEC.startswith(v):return "PLAN_PREFIX_ONLY"
+    return "PLAN_NONEXACT"
+
+def confirm_plan_readback():
+    # The soft keyboard can push the long multiline edit control out of the viewport.
+    hide_keyboard()
+    final="PLAN_NOT_VISIBLE"
+    for direction in (1,-1):
+        for _ in range(5):
+            ns=qa.ui_nodes(SER)
+            if qa.own_text(ns,WORKFLOW):
+                state=plan_field_state(ns)
+                if state=="PLAN_EXACT":return
+                if state!="PLAN_NOT_VISIBLE":final=state
+            start,end=(995,465) if direction==1 else (465,995)
+            q.adb("-s",SER,"shell","input","swipe","500",str(start),"500",str(end),"240",timeout=8)
+            time.sleep(.45)
+    raise Hold(final)
 
 def consent(n):
     if not qa.own_text(n,"Start new run"):return None
@@ -133,10 +168,14 @@ def main(a):
             valid={"Model: "+tag,"Model: "+tag.removesuffix(":latest")}
             must(locate(WORKFLOW,lambda z:any(n.get("package")==q.PACKAGE and (n.get("text") or "").strip() in valid for n in z)),
                  "MODEL_NOT_SELECTED")
-            p=locate(WORKFLOW,lambda z:field(z,"Prompt | verifier (one step per line)"))
-            must(p,"PLAN_FIELD");qa.tap(SER,p);shell_text(SPEC)
-            seen(lambda z:field(z,SPEC),"EXACT_PLAN")
-            hide_keyboard();button(WORKFLOW,"Start new run")
+            p=locate(WORKFLOW,lambda z:field(z,PLAN_HINT))
+            must(p,"PLAN_FIELD");qa.tap(SER,p)
+            seen(lambda z:any(n.get("package")==q.PACKAGE and n.get("class")=="android.widget.EditText"
+                                and n.get("focused")=="true" and (n.get("text") or "") in ("",PLAN_HINT)
+                                for n in z),"PLAN_FOCUS")
+            shell_text(SPEC)
+            confirm_plan_readback()
+            button(WORKFLOW,"Start new run")
             n=seen(consent,"CONFIRMATION");qa.tap(SER,consent(n))
             stage="DEEP_BLOCKED"
             n=seen(blocked,"NOT_BLOCKED",tries=45)
