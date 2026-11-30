@@ -8,14 +8,31 @@ from forward_adapter import Hold,must
 HEADING='Model ready'
 MESSAGE=d.TAG+' is installed. You can now chat on this device.'
 COMPLETE='Model installed: '+d.TAG
-def timing(seq):
+def trace_snapshot():
  pid=d.shell('pidof',d.q.PACKAGE).strip()
- must(re.fullmatch('[1-9][0-9]{0,7}',pid),'APP_PID')
+ if not re.fullmatch('[1-9][0-9]{0,7}',pid):return {'app_pid':False}
  raw=d.q.adb('-s',d.SER,'logcat','--pid='+pid,'-b','main','-d','-v','raw','-s','AIinPocket:I','*:S',timeout=12)
- if type(raw) is not str or len(raw)>512000:return False
- found=[(int(m[1]),m[2]) for line in raw.splitlines()
-        if (m:=re.fullmatch(r'QA_INVENTORY_AFTER ([12]) (empty|present|unavailable)',line))]
- return found==seq and all(f'QA_PULL_PHASE {i}' in raw.splitlines() for i in range(1,6))
+ return trace_classify(raw)
+def trace_classify(raw):
+ if type(raw) is not str or len(raw)>512000:return {'app_pid':True,'trace_limit':True}
+ lines=raw.splitlines()
+ found=[(int(m[1]),m[2]) for line in lines
+        if (m:=re.fullmatch(r'QA_INVENTORY_AFTER ([123]) (empty|present|unavailable)',line))]
+ return {'app_pid':True,'fixture_ready':'QA_PULL_FIXTURE 11434' in lines,
+         'fixture_phases':[i for i in range(1,6) if f'QA_PULL_PHASE {i}' in lines],
+         'recent_reads':found[:12],'more_reads':len(found)>12}
+def timing(trace,seq):
+ return trace.get('fixture_ready') is True and trace.get('fixture_phases')==[1,2,3,4,5] and [
+    (n,k) for n,k in trace.get('recent_reads',[]) if n<=2
+ ]==seq
+def typed_screen(nodes):
+ return {'detail_during_digest':bool(d.contains(nodes,d.TAG+' · Verifying SHA-256 digest')),
+         'detail_pending_install':bool(d.contains(nodes,d.TAG+' · Confirming model installation')),
+         'detail_install_refused':any(n.get('package')==d.q.PACKAGE and
+              n.get('text','').startswith('Download failed:') for n in nodes),
+         'detail_installed':d.contains(nodes,COMPLETE),
+         'ready_dialog_title':d.contains(nodes,HEADING),
+         'old_installed_picker':d.contains(nodes,'Installed models') or d.contains(nodes,'Installed models · 0')}
 def expect(ns,*texts):return all(d.contains(ns,x) for x in texts)
 def confirmed(lane):
  d.enter_models(lambda:d.qa.ui_nodes(d.SER),d.qa.only_control,d.contains,lambda p:d.qa.tap(d.SER,p),lane)
@@ -41,8 +58,17 @@ def arm(mode,apk,closure,out,lane):
   confirmed(lane)
   seq=[(1,'present'),(2,'present' if mode=='both_present' else 'unavailable')]
   deadline=time.monotonic()+83
-  while time.monotonic()<deadline and not timing(seq):time.sleep(1)
-  must(timing(seq),'INVENTORY_SERIAL_RECEIPT')
+  trace={}
+  while time.monotonic()<deadline:
+   try:trace=trace_snapshot()
+   except (OSError,ValueError,subprocess.SubprocessError):trace={}
+   if timing(trace,seq):break
+   time.sleep(1)
+  lane['trace']=trace
+  if not timing(trace,seq):
+   try:lane['held_screen']=typed_screen(d.qa.ui_nodes(d.SER))
+   except (OSError,ValueError,subprocess.SubprocessError):pass
+   raise Hold("INVENTORY_SERIAL_RECEIPT")
   lane['inventory_reads']=[v for _,v in seq]
   if mode=='both_present':
    n=d.seen(lambda ns:expect(ns,HEADING,MESSAGE),'READY_TAG',tries=15)
