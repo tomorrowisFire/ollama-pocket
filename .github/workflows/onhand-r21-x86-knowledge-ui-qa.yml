@@ -164,7 +164,7 @@ jobs:
           tools="$ANDROID_SDK_ROOT/build-tools/35.0.0"
           source="$RUNNER_TEMP/onhand-ui-apk/OnHand-AI-v0.12.0-Cooperative-ARM64.apk"
           source_hash=19b36b94abdc6446dcbf7c5eb95627f5c1af6b4141e7a75e85a7fe677d11bdfd
-          "$tools/apksigner" verify --print-certs "$source" | grep -Fx 'Signer #1 certificate SHA-256 digest: 708e528f6f167a059892a6d511078abdcb2af240537c0c096bfa21030045a5a2'
+          "$tools/apksigner" verify --print-certs "$source" | grep -Fx 'Signer #1 certificate SHA-256 digest: b7b487d4c4c81250a534b470a0b5840ec7277870f84d1565536a62cc68e1e347'
           unzip -p "$source" 'lib/arm64-v8a/libollama.so' > "$staged/parent-arm-ollama.so"
           echo "6199f0daa43b6a6f4ae6a1a7d23c6a9e48029a90dfafff5c900281431ae15ad0  $staged/parent-arm-ollama.so" | sha256sum -c -
           # The exact ARM payload is already hash-verified. Its packaging changes ELF-header
