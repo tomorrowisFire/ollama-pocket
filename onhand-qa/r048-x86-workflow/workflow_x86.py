@@ -68,6 +68,46 @@ def editor_dialog_button(nodes, label):
         if r is not None:matches.append(((r[0]+r[2])//2,(r[1]+r[3])//2))
     return matches[0] if len(matches)==1 else None
 
+# These exact English strings are tracked in the signed parent's res/values/.
+# Only scope labels, enums and bounded counters leave the disposable guest.
+STATES=("Queued","Running","Verifying","Retry pending","Paused","Blocked","Completed","Cancelled")
+REASONS={
+    "The output did not pass the configured verifier.":"verify_failed",
+    "The model stopped at its output length limit.":"truncated",
+    "The permitted attempt limit was reached.":"attempt_limit",
+    "The local inference request failed or timed out. Review before resuming.":"transport",
+    "The engine reported an invalid output token count.":"invalid_tokens",
+    "The original 30-minute time limit was reached.":"time_limit",
+    "The local Ollama server must be running.":"server_off",
+    "Stopped for safety because the device became very hot.":"thermal",
+    "Stopped due to Android low-memory warning.":"memory",
+}
+STATE_RE=re.compile(r"^("+"|".join(map(re.escape,STATES))+r") · ([0-9]{1,2})/([0-9]{1,2}) · ([0-3])/3(?:\n|$)")
+STATS_RE=re.compile(r"^Elapsed: [0-9]{1,4} s · Recorded attempts: ([0-9]{1,2}) · Reported output tokens: ([0-9]{1,7}) · Unmetered attempts: ([0-9]{1,2})$",re.M)
+
+def observe_workflow_status(nodes, package):
+    records=[]
+    for n in nodes:
+        if n.get("package")!=package or n.get("class")!="android.widget.TextView":
+            continue
+        raw=(n.get("text") or "").replace("\r\n","\n")
+        if len(raw)>32768:continue
+        m=STATE_RE.match(raw)
+        if not m:continue
+        state,done,total,curr=m.groups()
+        done,total,curr=map(int,(done,total,curr))
+        # Exact one-step scenario only, never treat other app surfaces as evidence.
+        if total!=1 or done not in (0,1):continue
+        row={"state":state,"complete_steps":done,"total_steps":total,"current_attempts":curr,
+             "reasons":[REASONS[line] for line in raw.splitlines()[:8] if line in REASONS]}
+        s=STATS_RE.search(raw)
+        if s:
+            attempts,tokens,unmetered=map(int,s.groups())
+            if 0<=unmetered<=attempts<=3:
+                row.update(recorded_attempts=attempts,reported_tokens=tokens,unmetered_attempts=unmetered)
+        if row not in records:records.append(row)
+    return records
+
 def probe():
     result={"status":"BLOCKED","steps":[],"scope":"One harmless local-only native model attempt and fail-closed verifier, not general model accuracy or workflow passing grade."}
     stage="safe_disposable_device"
@@ -200,8 +240,18 @@ def probe():
             return ((b[0]+b[2])//2,(b[1]+b[3])//2) if b else None
         n=seen(lambda z:confirmation(z),"own_exact_consent_not_observed")
         qa.tap(SER,confirmation(n))
+        result["confirmation_control_tapped"]=True
+        status_rows=[]
+        observation={"workflow_snapshots":0,"snapshots_with_status":0,"seen_status":status_rows}
+        result["owned_workflow_observation"]=observation
         def terminal(ns):
             if not qa.own_text(ns,WORKFLOW):return None
+            observation["workflow_snapshots"]+=1
+            rows=observe_workflow_status(ns,q.PACKAGE)
+            observation["snapshots_with_status"]+=int(bool(rows))
+            for row in rows:
+                if row not in status_rows and len(status_rows)<16:
+                    status_rows.append(row)
             for node in ns:
                 if node.get("package")!=q.PACKAGE:continue
                 t=(node.get("text") or "")
@@ -213,11 +263,21 @@ def probe():
             return None
         stage="observe_actual_local_generation_rejected"
         result["terminal"]=None
-        for _ in range(18):
+        deadline=time.monotonic()+210
+        for _ in range(10):
             need(is_offline(),"offline_state_changed")
             result["terminal"]=locate(WORKFLOW,terminal)
-            if result["terminal"]:break
+            if result["terminal"] or time.monotonic()>=deadline:break
+            # A visible different terminal means the original gate did not pass.
+            # Preserve the enum and counters instead of polling the same result.
+            if any(row["state"] in ("Blocked","Cancelled","Completed") for row in status_rows):break
             time.sleep(3)
+        if result["terminal"] is None and is_offline():
+            tags,inventory_code=qa.local_inventory(SER)
+            observation["expected_model_still_only_tag"]=tags=={only_model}
+            observation["inventory_http_status"]=inventory_code
+            observation["service_after_attempt"]=qa.model_diag(SER)["app_ollama_service_present"]
+            observation["native_engine_categories"]=qa.native_engine_receipt(SER)
         need(result["terminal"] is not None,"bounded_verified_negative_not_observed")
         result["steps"].append("Real app-owned local inference generated tokens, and the intentionally incompatible one-step verifier stopped without accepting any result.")
         stage="cold_persisted_blocked_result"
