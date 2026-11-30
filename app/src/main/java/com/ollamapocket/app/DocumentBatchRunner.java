@@ -118,6 +118,8 @@ final class DocumentBatchRunner {
         if(stopped())throw new IOException("Batch stopped");
         JSONArray messages=new JSONArray().put(new JSONObject().put("role","user").put("content",prompt));
         JSONObject body=OllamaHttp.chatBody(model,messages);
+        // Structured evidence must be evaluated in full; do not accept an implicitly clipped prompt.
+        body.put("truncate",false);
         body.getJSONObject("options").put("num_predict",maxTokens);
         // Keep the existing context and CPU memory policy. The input estimator is not an exact tokenizer.
         if(!DocumentBatchPolicy.fits(prompt,maxTokens))throw new IOException("Estimated context limit");

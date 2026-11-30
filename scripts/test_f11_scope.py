@@ -292,6 +292,11 @@ R052_REVISION = 'F12-r052-no-silent-workflow-truncation'
 R052_BASELINE = '8379eee6723badb79f6d583d6fba4e18a31ec63e'
 R052_BLOBS = {'app/src/main/java/com/ollamapocket/app/LocalWorkflow.java': '0daef75576b4baa7408deab1ed8676ed45dd9b75'}
 R052_CONTROL_FILES = R049_CONTROL_FILES
+
+R053_REVISION = 'F12-r053-no-silent-document-truncation'
+R053_BASELINE = '79f920069ecd5f5ab37a13c35130d8fce06eda1d'
+R053_BLOBS = {'app/src/main/java/com/ollamapocket/app/DocumentBatchRunner.java': '7501b19e1ac8daa6353ade24a6d8807279a2d7a5'}
+R053_CONTROL_FILES = R049_CONTROL_FILES
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -476,6 +481,16 @@ def audit_r052(prior, after):
             failures.append("r052 controlled checkpoint missing, unchanged or wrong mode: " + path)
     return failures
 
+def audit_r053(prior, after):
+    failures = audit(prior, after, frozenset(R053_BLOBS) | R053_CONTROL_FILES, frozenset())
+    for path, digest in R053_BLOBS.items():
+        if path not in prior or prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", digest):
+            failures.append("r053 exact document-runner-only no-truncation blob mismatch: " + path)
+    for path in R053_CONTROL_FILES:
+        if path not in prior or prior.get(path) == after.get(path) or after.get(path, ())[:2] != ("100644", "blob"):
+            failures.append("r053 controlled checkpoint missing, unchanged or wrong mode: " + path)
+    return failures
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -543,20 +558,21 @@ def main():
             prior42=read_tree(R042_BASELINE)
             failures.extend(audit_r041(prior41,prior42))
             failures.extend(audit_r042(prior42,after))
-        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION):
+        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION):
             revision=checkpoint.get("revision")
-            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION)
-            r045=revision in (R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION)
-            r046=revision in (R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION)
-            r047=revision in (R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION)
-            r048=revision in (R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION)
-            r049=revision in (R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION)
-            r050=revision in (R050_REVISION,R051_REVISION,R052_REVISION)
-            r051=revision in (R051_REVISION,R052_REVISION)
-            r052=revision==R052_REVISION
-            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE,R047_REVISION:R047_BASELINE,R048_REVISION:R048_BASELINE,R049_REVISION:R049_BASELINE,R050_REVISION:R050_BASELINE,R051_REVISION:R051_BASELINE,R052_REVISION:R052_BASELINE}
+            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
+            r045=revision in (R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
+            r046=revision in (R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
+            r047=revision in (R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
+            r048=revision in (R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
+            r049=revision in (R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
+            r050=revision in (R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
+            r051=revision in (R051_REVISION,R052_REVISION,R053_REVISION)
+            r052=revision in (R052_REVISION,R053_REVISION)
+            r053=revision==R053_REVISION
+            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE,R047_REVISION:R047_BASELINE,R048_REVISION:R048_BASELINE,R049_REVISION:R049_BASELINE,R050_REVISION:R050_BASELINE,R051_REVISION:R051_BASELINE,R052_REVISION:R052_BASELINE,R053_REVISION:R053_BASELINE}
             if checkpoint.get("priorCandidate") != expected_prior[revision]:
-                print("Source scope: BLOCKED (r043/r044/r045/r046/r047/r048/r049/r050/r051/r052 predecessor identity)")
+                print("Source scope: BLOCKED (r043/r044/r045/r046/r047/r048/r049/r050/r051/r052/r053 predecessor identity)")
                 return 1
             for ancestor, successor in zip((F12_BASELINE,R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE),
                                            (R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE,head)):
@@ -616,7 +632,14 @@ def main():
                                                 git("merge-base", "--is-ancestor", R052_BASELINE, head)
                                                 prior52=read_tree(R052_BASELINE)
                                                 failures.extend(audit_r051(prior51,prior52))
-                                                failures.extend(audit_r052(prior52,after))
+                                                if r053:
+                                                    git("merge-base", "--is-ancestor", R052_BASELINE, R053_BASELINE)
+                                                    git("merge-base", "--is-ancestor", R053_BASELINE, head)
+                                                    prior53=read_tree(R053_BASELINE)
+                                                    failures.extend(audit_r052(prior52,prior53))
+                                                    failures.extend(audit_r053(prior53,after))
+                                                else:
+                                                    failures.extend(audit_r052(prior52,after))
                                             else:
                                                 failures.extend(audit_r051(prior51,after))
                                         else:
