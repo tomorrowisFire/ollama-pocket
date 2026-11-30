@@ -314,6 +314,7 @@ jobs:
         with:
           gradle-version: '8.13'
       - name: Provision stable signing key (when repository secrets are configured)
+        if: ${{ github.ref != 'refs/heads/dev/onhand-f12-workflow-truncation-r01' }}
         shell: bash
         env:
           AI_POCKET_KEYSTORE_BASE64: ${{ secrets.AI_POCKET_KEYSTORE_BASE64 }}
