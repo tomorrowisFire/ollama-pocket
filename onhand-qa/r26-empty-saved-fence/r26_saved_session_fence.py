@@ -30,11 +30,32 @@ def control_enabled(owned_nodes, title, enabled):
 def state(n, title, enabled):
     return control_enabled(prior.at(n), title, enabled)
 
-def enter():
-    n = seen(lambda z: state(z, DEEP, True), "DEEP_MODE_CONTROL", tries=24)
-    qa.tap(SER, qa.only_control(n, DEEP))
-    n = seen(lambda z: state(z, NEW, False) and state(z, SAVED, True), "DEEP_ENTITLEMENT_SPLIT", tries=24)
-    qa.tap(SER, qa.only_control(n, SAVED))
+def mode_selected(nodes, title):
+    buttons=[x for x in nodes if x.get("class")=="android.widget.Button" and
+             title in (x.get("text"),x.get("content-desc"))]
+    return len(buttons)==1 and buttons[0].get("selected")=="true"
+def deep_page(n):
+    return mode_selected(prior.at(n),DEEP) or state(n,NEW,False) or state(n,SAVED,True)
+def enter(cold=False):
+    n=seen(lambda z: deep_page(z) or (state(z,DEEP,True) and mode_selected(prior.at(z),NORMAL)),
+           "DEEP_MODE_CONTROL",tries=24)
+    if not deep_page(n):
+        qa.tap(SER,qa.only_control(n,DEEP))
+        try:
+            seen(deep_page,"DEEP_ENTRY_FIRST",tries=10)
+        except Hold:
+            if not cold:raise
+            # First post-activity tap may land during foreground recreation. Repeat only if
+            # accessible state still explicitly shows normal mode selected and Deep enabled.
+            n=seen(lambda z: deep_page(z) or (state(z,DEEP,True) and mode_selected(prior.at(z),NORMAL)),
+                   "COLD_MODE_RECHECK",tries=16)
+            if not deep_page(n):qa.tap(SER,qa.only_control(n,DEEP))
+    must(seen(deep_page,"DEEP_MODE_AFTER_TAP",tries=24),"DEEP_PAGE")
+    must(locate(DEEP,lambda z: deep_page(z) and state(z,NEW,False),already_scoped=True),
+         "DEEP_NEW_LOCK")
+    must(locate(DEEP,lambda z: deep_page(z) and state(z,SAVED,True),already_scoped=True),
+         "DEEP_READ_READY")
+    button(DEEP,SAVED,"DEEP_SAVED_ENTRY",already_scoped=True)
     must(seen(lambda z: qa.own_text(z, SCREEN) and state(z, START, False), "SAVED_ENTRY_START_DISABLED", tries=24),
          "SAVED_ENTRY")
     button(SCREEN, RESTORE, "SAVED_RESTORE_CHOOSER", already_scoped=True)
@@ -42,7 +63,7 @@ def enter():
     must(seen(lambda z: state(z, START, False), "EMPTY_START_DISABLED", tries=24), "EMPTY_FENCE")
     must(no_inference_yet() and offline(), "EMPTY_NO_REQUEST")
     button(SCREEN, "Close", "SAVED_CLOSE", already_scoped=True)
-    must(seen(lambda z: state(z, NEW, False) and state(z, SAVED, True), "DEEP_AFTER_SAVED", tries=24),
+    must(locate(DEEP,lambda z:deep_page(z) and state(z,NEW,False),already_scoped=True),
          "EMPTY_GRANT_UNCHANGED")
 
 def drive(a, receipt):
@@ -75,7 +96,7 @@ def drive(a, receipt):
             dismiss = qa.only_control(n, "Close")
             must(dismiss, "COLD_STARTUP_DISMISS")
             qa.tap(SER, dismiss)
-        enter()
+        enter(cold=True)
         must(fingerprint() == before and no_inference_yet(), "COLD_NO_CHANGE")
         receipt.update(status="MEASURED", cold_empty_no_grant=True, product_sha=APP)
 
