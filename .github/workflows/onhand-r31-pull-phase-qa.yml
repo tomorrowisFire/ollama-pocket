@@ -79,6 +79,8 @@ jobs:
           code=qa/onhand-qa/r31-pull-ui
           echo "073b6f61a152dba9be880841142d455b04d210aba7f34dca0fc742b49aa4a188  $code/qa_pull_fixture.c" | sha256sum -c
           "$llvm"/x86_64-linux-android26-clang -std=c11 -Wall -Wextra -Werror -fPIE -pie -O2 -Wl,-z,max-page-size=16384 -o "$native/libollama.so" "$code/qa_pull_fixture.c"
+          echo "2e12da4358dbe1aaa285f1e99d05663d7bf5c1d95fab211b2e2bb6b903b43dee  $code/qa_refuse_runner.c" | sha256sum -c
+          "$llvm"/x86_64-linux-android26-clang -std=c11 -Wall -Wextra -Werror -fPIE -pie -O2 -Wl,-z,max-page-size=16384 -o "$native/libllama-server.so" "$code/qa_refuse_runner.c"
           "$llvm"/x86_64-linux-android26-clang -std=c11 -fPIC -O2 -shared -Wl,-z,max-page-size=16384 -o "$native/libdeviceprobe.so" appsrc/app/src/main/cpp/deviceprobe.c -ldl
           "$llvm"/llvm-nm -D --defined-only "$native/libdeviceprobe.so" | grep -F ' Java_com_ollamapocket_app_ComputeProfiler_nativeNnapiDevicesV2'
           tools="$ANDROID_SDK_ROOT/build-tools/35.0.0"

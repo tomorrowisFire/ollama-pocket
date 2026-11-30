@@ -26,6 +26,16 @@ def editable(ns):
  m=re.fullmatch(r'\[(\d{1,5}),(\d{1,5})\]\[(\d{1,5}),(\d{1,5})\]',own[0].get('bounds',''))
  if not m:return None
  x,y,u,v=map(int,m.groups());return ((x+u)//2,(y+v)//2) if x<u and y<v else None
+def fixture_trace():
+ pid=shell("pidof",q.PACKAGE).strip()
+ if not re.fullmatch(r'[1-9][0-9]{0,7}',pid):return {'app_pid':False}
+ raw=q.adb("-s",SER,"logcat","--pid="+pid,"-b","main","-d","-v","raw","-s",
+           "AIinPocket:I","*:S",timeout=12)
+ if type(raw) is not str or len(raw)>512_000:return {'app_pid':True,'trace_limit':True}
+ lines=set(raw.splitlines())
+ return {'app_pid':True,'fixture_listening':'QA_PULL_FIXTURE 11434' in lines,
+         'package_payload_missing':'ERROR: ARM64 Ollama/runner payload missing in APK' in lines,
+         'fixture_phases':[i for i in range(1,6) if f'QA_PULL_PHASE {i}' in lines]}
 def observe(lane):
  deadline=time.monotonic()+90
  done=set()
@@ -122,6 +132,11 @@ def target_setup(c,apk,mode,d,evidence):
    for _ in range(2):
     shell("input","swipe","360","360","360","1480","230")
   phases,failed=observe(mode)
+  lane['observed_phases']=sorted(phases)
+  lane['refusal_seen']=failed==1
+  lane['fixture_trace']=fixture_trace()
+  must(lane['fixture_trace'].get('fixture_listening') is True,"FIXTURE_NOT_LISTENING")
+  must(lane['fixture_trace'].get('fixture_phases')==[1,2,3,4,5],"FIXTURE_PHASES_NOT_OBSERVED")
   must(phases==CAPS,"PHASE_VISIBILITY_"+mode.upper())
   if mode=='card' and not failed:
    p=locate('Models',lambda ns:(classify_nodes(ns) or {}).get("terminal")=="not_installed",already_scoped=True)
