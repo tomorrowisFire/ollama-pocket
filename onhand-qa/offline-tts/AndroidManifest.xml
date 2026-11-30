@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dot.qa.offlinetts">
+  <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
+  <queries><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent></queries>
+  <application android:label="Offline speech test" android:allowBackup="false" android:debuggable="true">
+    <activity android:name=".VoiceControl" android:exported="true" />
+  </application>
+</manifest>
