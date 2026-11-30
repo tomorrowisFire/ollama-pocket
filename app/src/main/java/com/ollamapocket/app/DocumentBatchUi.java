@@ -1105,7 +1105,12 @@ final class DocumentBatchUi {
     private void restorePreviousReport(int terminalStatus){
         progress.setProgress(0);
         if(result==null||analyzed==null){status.setText(terminalStatus);return;}
-        if(resumeCheckpoint!=null)
+        if(terminalStatus==R.string.reviewed_input_context_full){
+            String retained=resumeCheckpoint!=null
+                ?owner.getString(R.string.deep_resume_checkpoint_retained,resumeCheckpoint.notes.size())
+                :s(R.string.deep_previous_report_retained);
+            status.setText(retained+"\n\n"+s(terminalStatus));
+        }else if(resumeCheckpoint!=null)
             status.setText(owner.getString(R.string.deep_resume_checkpoint_retained,resumeCheckpoint.notes.size()));
         else status.setText(R.string.deep_previous_report_retained);
         progress.setMax(analyzed.maxTotal());

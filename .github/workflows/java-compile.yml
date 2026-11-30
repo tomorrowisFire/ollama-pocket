@@ -523,6 +523,8 @@ jobs:
           cp="/tmp/search-batch-tests:/tmp/voice-tests:/tmp/chat-block-tests:/tmp/local-stream-tests:/tmp/reviewed-execution-tests:/tmp/cloud-stream-tests:/tmp/cloud-stream-tests/json.jar"
           javac --release 17 -cp "$cp" -d /tmp/f11-integration-tests app/src/main/java/com/ollamapocket/app/CloudUsageLedger.java app/src/main/java/com/ollamapocket/app/CloudRequestAdvice.java tests/F11IntegratedPolicyTest.java
           java -cp "/tmp/f11-integration-tests:$cp" com.ollamapocket.app.F11IntegratedPolicyTest
+      - name: Test retained report input-fit guidance on host
+        run: python3 tests/test_r055_retained_report.py app/src/main/java/com/ollamapocket/app/DocumentBatchUi.java
       - name: Test F11 exact source scope rules
         run: python3 -m unittest discover -s tests -p test_f11_scope.py
       - name: Test bounded local workflow policy

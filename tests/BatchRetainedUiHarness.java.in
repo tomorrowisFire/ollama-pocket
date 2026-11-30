@@ -1,0 +1,44 @@
+
+import java.util.List;
+public final class BatchRetainedUiHarness {
+ static class R {static class string{static final int reviewed_input_context_full=1,deep_resume_checkpoint_retained=2,deep_previous_report_retained=3,batch_stopped=4,batch_failed=5;}}
+ static class Owner {String getString(int id,int n){if(id!=2)throw new AssertionError();return "Retained prefix ("+n+")";}}
+ static class Widget {String text;int resource=-1; void setText(String s){this.text=s;resource=-1;} void setText(int i){text=null;resource=i;}}
+ static class Progress {int at;int max;int getMax(){return max;}void setMax(int m){max=m;}void setProgress(int n){at=n;}}
+ static class DocumentBatchPolicy {enum Status{COMPLETED,FAILED}}
+ static class Report {
+  DocumentBatchPolicy.Status status; List<Integer> notes; int groupsDone;
+  Report(boolean complete,List<Integer> notes,int groups){status=complete?DocumentBatchPolicy.Status.COMPLETED:DocumentBatchPolicy.Status.FAILED;this.notes=notes;groupsDone=groups;}
+ }
+ static class Plan {int maxTotal(){return 10;}}
+ final Owner owner=new Owner(); final Widget status=new Widget(),output=new Widget(); final Progress progress=new Progress();
+ final String guidance="Selected model cannot read the full reviewed input.";
+ Plan analyzed;Report result,resumeCheckpoint;
+ String s(int id){return switch(id){case 1->guidance;case 3->"Previous report retained.";case 4->"Stopped.";case 5->"Generic failure.";default->throw new AssertionError(id);};}
+ String report(Plan plan,Report r){return "immutable previous report";}
+    // EXACT_METHOD_SLOT
+ static int checked;
+ static void must(boolean x,String n){checked++;if(!x)throw new AssertionError(n);}
+ static BatchRetainedUiHarness init(boolean complete,boolean resume){
+  var a=new BatchRetainedUiHarness();a.analyzed=new Plan();a.result=new Report(complete,List.of(1,2),1);
+  if(resume)a.resumeCheckpoint=new Report(false,List.of(1,2,3,4),0);
+  return a;
+ }
+ static void prior(BatchRetainedUiHarness a,int expected){
+  must(a.progress.at==expected && a.progress.max==10,"old completion/progress preserved");
+  must("immutable previous report".equals(a.output.text),"previous report still read-only visible");
+ }
+ public static void main(String[] args){
+  var a=new BatchRetainedUiHarness();
+  a.restorePreviousReport(R.string.reviewed_input_context_full);
+  must(a.status.resource==1 && a.progress.at==0 && a.output.text==null,"first failure behavior unchanged");
+  a=init(true,false);a.restorePreviousReport(1);prior(a,10);
+  must(("Previous report retained.\n\n"+a.guidance).equals(a.status.text),"lost actionable context guidance on rejected replacement");
+  a=init(false,true);a.restorePreviousReport(1);prior(a,3);
+  must(("Retained prefix (4)\n\n"+a.guidance).equals(a.status.text),"lost actionable guidance behind retained checkpoint");
+  a=init(true,false);a.restorePreviousReport(5);prior(a,10);must(a.status.resource==3,"generic failure remains generic");
+  a=init(false,true);a.restorePreviousReport(4);prior(a,3);must("Retained prefix (4)".equals(a.status.text),"stop must not show context guidance");
+  a=init(false,false);a.restorePreviousReport(1);prior(a,3);must(a.status.text.contains(a.guidance),"partial report retained with typed guidance");
+  System.out.println("R055 extracted real method, persistent UI-state controls "+checked+" passed");
+ }
+}
