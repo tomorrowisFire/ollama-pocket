@@ -50,31 +50,45 @@ def probe():
         n,_=qa.wait_ui(SER,f,tries=10)
         need(n is not None,why)
         return n
+    controls=("Step-by-step editor","Next step","Move up","Cancel","Apply to draft")
+    last_probe=[]
     def locate(title,f,up_first=False):
+        # Exact owned controls only. Some Android hierarchies expose both an outer
+        # root and a nested scroll view, or drop the sheet title while scrolling.
+        # Retain scope only after seeing its exact title, never navigate blind.
+        was_scoped=False
         for up in (up_first,not up_first):
             last=None
-            for _ in range(9):
+            for _ in range(14):
                 n=qa.ui_nodes(SER)
-                if not qa.own_text(n,title):break
+                if qa.own_text(n,title):was_scoped=True
+                if not was_scoped:break
                 a=f(n)
                 if a is not None:return a
-                vs=[qa.rect_of(x) for x in n if x.get("package")==q.PACKAGE and x.get("scrollable")=="true" and
-                    x.get("class")=="android.widget.ScrollView"]
-                rs=[x for x in vs if x and x[3]-x[1]>=130]
-                if len(rs)!=1:break
-                key=tuple((x.get("text"),x.get("content-desc"),x.get("bounds")) for x in n if x.get("package")==q.PACKAGE)
+                own=[x for x in n if x.get("package")==q.PACKAGE]
+                rs=[qa.rect_of(x) for x in own if x.get("scrollable")=="true" and
+                    x.get("class","").endswith("ScrollView")]
+                rs=sorted({r for r in rs if r and r[3]-r[1]>=130},key=lambda r:(r[2]-r[0])*(r[3]-r[1]))
+                last_probe.append({"scope":title,"own_scrollers":len(rs),"known_actions":[{
+                    "label":v,"seen":sum(v in (x.get("text"),x.get("content-desc")) for x in own),
+                    "enabled":qa.only_control(n,v) is not None} for v in controls]})
+                if not rs:break
+                key=tuple((x.get("text"),x.get("content-desc"),x.get("bounds")) for x in own)
                 if key==last:break
                 last=key
-                x1,y1,x2,y2=rs[0];x=x1+(x2-x1)*9//10;h=y2-y1
+                x1,y1,x2,y2=rs[0];x=x1+(x2-x1)*8//10;h=y2-y1
                 t,b=y1+h*2//10,y1+h*8//10
                 start,end=(t,b) if up else (b,t)
-                shell("input","swipe",str(x),str(start),str(x),str(end),"350")
-                time.sleep(.4)
+                shell("input","swipe",str(x),str(start),str(x),str(end),"330")
+                time.sleep(.35)
         return None
     def tap(title,label,up=False):
+        last_probe.clear()
         pt=locate(title,lambda n:qa.only_control(n,label),up)
+        if pt is None:result["lookup"]={"expected_owned_label":label,"known_controls":last_probe[-5:]}
         need(pt is not None,"own_action_missing")
         qa.tap(SER,pt)
+        time.sleep(.25)
     try:
         need(shell("getprop","ro.kernel.qemu")=="1" and shell("getprop","ro.product.cpu.abi")=="x86_64","wrong_guest")
         need([shell("settings","get","global",k) for k in ("airplane_mode_on","wifi_on","mobile_data")]==["1","0","0"],"not_offline")
@@ -89,8 +103,10 @@ def probe():
         qa.tap(SER,qa.android_picker_choice(n,"Automation",WORKFLOW)[0])
         seen(lambda z:qa.own_text(z,WORKFLOW),"workflow_not_displayed")
         def step(index,ordinal,verify=True):
-            return locate(EDITOR,lambda z:True if qa.own_text(z,f"Step {index} of 3") and
-                          field(z,f"QAstep{ordinal:02d}") and (not verify or field(z,f"result{ordinal:02d}")) else None,True)
+            if locate(EDITOR,lambda z:True if qa.own_text(z,f"Step {index} of 3") and
+                      field(z,f"QAstep{ordinal:02d}") else None,True) is not True:return None
+            if not verify:return True
+            return locate(EDITOR,lambda z:True if field(z,f"result{ordinal:02d}") else None)
         def draft_nodes(ns,ordered,require_raw=False):
             if not qa.own_text(ns,WORKFLOW):return None
             desired=[(f"QAstep{x:02d}",f"result{x:02d}") for x in ordered]
