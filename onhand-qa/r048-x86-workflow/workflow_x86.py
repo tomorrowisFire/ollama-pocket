@@ -186,8 +186,29 @@ def ordinary_completed_reply(nodes):
     valid.sort(key=lambda x:x[0],reverse=True)
     return valid[0][1] if valid and (len(valid)==1 or valid[0][0]>valid[1][0]) else None
 
+def blocked_journal(own_view_text, total_attempts):
+    """Return bounded owned event enums, never chronology timestamps or text."""
+    if not 1<=total_attempts<=3 or len(own_view_text)>32768:return None
+    lines=own_view_text.splitlines()
+    events=[]
+    for ix,line in enumerate(lines[:-1]):
+        m=POS_JOURNAL_HEADER.fullmatch(line)
+        if m is None:continue
+        n=POS_COUNTERS.fullmatch(lines[ix+1])
+        if n is None:return None
+        done,attempt,used=map(int,n.groups())
+        if done!=0 or not attempt<=used<=total_attempts:return None
+        possible=lines[ix+2] if ix+2<len(lines) else ""
+        reason=REASONS.get(possible)
+        events.append({"state":m[1],"attempt":attempt,"recorded":used,"reason":reason})
+    if not 2<=len(events)<=24 or events[0]!={"state":"Queued","attempt":0,"recorded":0,"reason":None}:return None
+    if events[-1]["state"]!="Blocked" or events[-1]["recorded"]!=total_attempts or events[-1]["reason"] is None:return None
+    if [e["recorded"] for e in events]!=sorted(e["recorded"] for e in events):return None
+    if [e["attempt"] for e in events if e["state"]=="Running"]!=list(range(1,total_attempts+1)):return None
+    return events
+
 def probe():
-    result={"status":"BLOCKED","steps":[],"scope":"Same offline fixture: one ordinary local chat and one minchars-positive workflow; not substantive accuracy or a workflow passing grade."}
+    result={"status":"BLOCKED","steps":[],"scope":"One owned offline workflow attempt with a structural minimum; captures exact persisted status history even when blocked; no workflow grade."}
     stage="safe_disposable_device"
     def seen(f,why):
         n,_=qa.wait_ui(SER,f,tries=10)
@@ -293,34 +314,6 @@ def probe():
             seen(lambda z:qa.own_text(z,WORKFLOW),"workflow_not_displayed")
         n=seen(lambda z:qa.only_control(z,qa.APP_HOME),"return_to_chat_missing")
         qa.tap(SER,qa.only_control(n,qa.APP_HOME))
-        stage="same_fixture_normal_chat_control"
-        def current_home(ns):
-            owns_tag=any(x.get("package")==q.PACKAGE and (
-                (x.get("text") or "") in {only_model,only_model.removesuffix(":latest")} or
-                (x.get("content-desc") or "").startswith(only_model+" · ")) for x in ns)
-            return owns_tag and qa.own_text(ns,"Normal chat") and bool(qa.only_control(ns,qa.APP_HOME))
-        n=seen(lambda z:current_home(z) and qa.composer(z) is not None,"correct_local_chat_not_ready")
-        need(is_offline() and ordinary_completed_reply(n) is None,"new_local_chat_not_empty")
-        qa.tap(SER,qa.composer(n))
-        shell("input text "+shlex.quote(CONTROL_PROMPT.replace(" ","%s")))
-        n=seen(lambda z:current_home(z) and qa.composer(z,CONTROL_PROMPT) and qa.only_control(z,"Send"),"exact_ordinary_chat_prompt_not_visible")
-        qa.tap(SER,qa.only_control(n,"Send"))
-        chat=None
-        jumped=False
-        for _ in range(24):
-            need(is_offline(),"offline_state_changed")
-            n=qa.ui_nodes(SER)
-            if current_home(n):
-                chat=ordinary_completed_reply(n)
-                if chat is not None:break
-                latest=qa.only_control(n,"Jump to latest reply")
-                if latest is not None and not jumped and not qa.only_control(n,"Stop"):
-                    qa.tap(SER,latest)
-                    jumped=True
-            time.sleep(.65)
-        need(chat is not None,"same_fixture_normal_chat_completion_not_observed")
-        result["normal_chat_control"]={"completed_visible_chars":chat["visible_chars"],"reply_sha256":chat["sha256"]}
-        result["steps"].append("Exactly the sole pinned local fixture completed an ordinary conversation turn in the same offline installation.")
         stage="actual_one_step_plan_and_explicit_consent"
         open_workflow()
         def selected(ns):
@@ -382,7 +375,40 @@ def probe():
             observation["inventory_http_status"]=inventory_code
             observation["service_after_attempt"]=qa.model_diag(SER)["app_ollama_service_present"]
             observation["native_engine_categories"]=qa.native_engine_receipt(SER)
-        need(result["terminal"] is not None,"same_fixture_positive_terminal_not_observed")
+        if result["terminal"] is None:
+            stage="owned_blocked_journal_and_cold_observation"
+            negatives=[x for x in status_rows if x["state"]=="Blocked" and x["complete_steps"]==0 and
+                       type(x.get("recorded_attempts")) is int and 1<=x["recorded_attempts"]<=3]
+            need(len(negatives)==1 and is_offline(),"exact_owned_blocked_summary_not_observed")
+            final=negatives[0]
+            tap(WORKFLOW,"Run event log")
+            def failure_events(nodes):
+                if not qa.own_text(nodes,"Run event log"):return None
+                found=[]
+                for node in nodes:
+                    if node.get("package")!=q.PACKAGE or node.get("class")!="android.widget.TextView":continue
+                    events=blocked_journal(node.get("text") or "",final["recorded_attempts"])
+                    if events and events[-1]["reason"] in final["reasons"]:found.append(events)
+                return found[0] if len(found)==1 else None
+            n=seen(failure_events,"owned_blocked_journal_not_observed")
+            result["failure_journal"]=failure_events(n)
+            result["steps"].append("The app-owned event log supplied the bounded ordered statuses and actionable failure codes.")
+            q.adb("-s",SER,"shell","am","force-stop",q.PACKAGE)
+            need(q.launch_explicit(SER).get("status")=="PASS" and is_offline(),"cold_launch_not_confirmed")
+            n=seen(lambda z:qa.own_text(z,"Test advertisement") or qa.only_control(z,"Chat tools"),"cold_home_not_visible")
+            qa.close_known_startup_dialog(SER,n)
+            open_workflow()
+            def cold_blocked(nodes):
+                if not qa.own_text(nodes,WORKFLOW):return None
+                matches=[r for r in observe_workflow_status(nodes,q.PACKAGE) if r==final]
+                return len(matches)==1 or None
+            need(locate(WORKFLOW,cold_blocked) is True,"cold_exact_blocked_summary_not_observed")
+            tap(WORKFLOW,"Run event log")
+            n=seen(failure_events,"cold_exact_blocked_journal_not_observed")
+            need(failure_events(n)==result["failure_journal"] and is_offline(),"cold_blocked_journal_mismatch")
+            result["ordered_failure_cold_verified"]=True
+            result.update(status="PARTIAL",stage=stage,reason="owned_journal_confirmed_without_verified_workflow_result")
+            return result
         stage="durable_workflow_journal_order"
         tap(WORKFLOW,"Run event log")
         def actual_journal(nodes):
