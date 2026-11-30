@@ -169,7 +169,8 @@ final class LocalWorkflow {
                 int index=c.results.size();WorkflowPolicy.Step step=steps.get(index);
                 String previous=index==0?"":c.results.get(index-1);
                 boolean retry=c.attempts>0;
-                String stepPrompt=WorkflowPolicy.prompt(step,previous,retry);
+                boolean priorTruncated=retry&&c.reason==WorkflowRunJournal.Reason.TRUNCATED;
+                String stepPrompt=WorkflowPolicy.prompt(step,previous,retry,priorTruncated);
                 // The shared CPU request uses a 2048-token context. Don't silently discard prior evidence.
                 if(!DocumentBatchPolicy.fits(stepPrompt,WorkflowPolicy.MAX_TOKENS)){
                     stopped(c,WorkflowRunJournal.Reason.CONTEXT_LIMIT);break;

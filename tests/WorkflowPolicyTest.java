@@ -17,6 +17,18 @@ public final class WorkflowPolicyTest {
         ok(WorkflowPolicy.prompt(p.get(1),"",true).contains("did not complete this verified step"));
         WorkflowPolicy.Step exact=WorkflowPolicy.parse("p | @exact:OK").get(0);
         ok(WorkflowPolicy.verified(exact," OK "));ok(!WorkflowPolicy.verified(exact,"OK not exact"));
+        String normal=WorkflowPolicy.prompt(exact,"prior verified text",false);
+        String generic=WorkflowPolicy.prompt(exact,"prior verified text",true);
+        String shortened=WorkflowPolicy.prompt(exact,"prior verified text",true,true);
+        ok(WorkflowPolicy.prompt(exact,"prior verified text",false,true).equals(normal));
+        ok(WorkflowPolicy.prompt(exact,"prior verified text",true,false).equals(generic));
+        ok(shortened.startsWith(normal)&&shortened.contains("exactly equal: OK"));
+        ok(shortened.contains("previous answer was cut off")&&shortened.contains("512-token limit"));
+        ok(shortened.contains("shortest complete answer")&&!shortened.contains("Try again using the same condition."));
+        ok(WorkflowPolicy.decide(exact,"OK",true,1)==WorkflowPolicy.Decision.RETRY);
+        ok(WorkflowPolicy.decide(exact,"OK",true,3)==WorkflowPolicy.Decision.BLOCK);
+        ok(WorkflowPolicy.decide(exact,"OK",false,2)==WorkflowPolicy.Decision.ADVANCE);
+
         WorkflowPolicy.Step chars=WorkflowPolicy.parse("p | @minchars:3").get(0);
         ok(WorkflowPolicy.verified(chars,"가나다"));ok(!WorkflowPolicy.verified(chars,"ab"));
         WorkflowPolicy.Step json=WorkflowPolicy.parse("p | @jsonkeys:a,b").get(0);

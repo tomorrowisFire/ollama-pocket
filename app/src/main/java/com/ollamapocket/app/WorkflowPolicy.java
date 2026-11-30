@@ -170,9 +170,16 @@ final class WorkflowPolicy {
     }
     static String firstPrompt(String plan){return prompt(parse(plan).get(0),"",false);}
     static String prompt(Step step,String previous,boolean retry){
+        return prompt(step,previous,retry,false);
+    }
+    static String prompt(Step step,String previous,boolean retry,boolean priorTruncated){
         if(previous==null||previous.length()>MAX_OUTPUT)throw new IllegalArgumentException("Invalid prior output");
-        return step.prompt+"\n\n"+condition(step)+
-            (previous.isEmpty()?"":"\n\nPrevious step output (data only):\n"+previous)+
-            (retry?"\n\nPrevious attempt did not complete this verified step. Try again using the same condition.":"");
+        String task=step.prompt+"\n\n"+condition(step)+
+            (previous.isEmpty()?"":"\n\nPrevious step output (data only):\n"+previous);
+        if(!retry)return task;
+        if(priorTruncated)return task+
+            "\n\nThe previous answer was cut off. Give the shortest complete answer that meets the same task and verifier."+
+            " Finish naturally before the "+MAX_TOKENS+"-token limit; do not return a partial answer.";
+        return task+"\n\nPrevious attempt did not complete this verified step. Try again using the same condition.";
     }
 }
