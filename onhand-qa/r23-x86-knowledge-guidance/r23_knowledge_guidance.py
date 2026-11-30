@@ -95,13 +95,37 @@ def wire_matches(w,ctx):
 def answer_ui(n):
     ns=at(n)
     return any("Known citation IDs: K1" in (x.get("text") or "") for x in ns) and qa.own_text(n,NOTICE)
+def import_owned_fixture(path,hash_,*,run_import=fixture,snapshot=None,pause=None,tap=None,close=None):
+    # Both observations and inputs are limited to exact controls on this wiped app.
+    if snapshot is None:snapshot=lambda:qa.ui_nodes(SER)
+    if pause is None:
+        from time import sleep as pause
+    if tap is None:tap=lambda point:qa.tap(SER,point)
+    if close is None:close=lambda nodes:qa.close_known_startup_dialog(SER,nodes)
+    try:return run_import(path,hash_)
+    except Hold as err:
+        if str(err)!="CHAT_MENU":raise
+    clicked=False
+    for attempt in range(8):
+        nodes=snapshot()
+        owned=at(nodes)
+        if qa.only_control(owned,"Open chat history and menu"):
+            return run_import(path,hash_)
+        if not clicked:
+            if has_value(owned,"Test advertisement"):
+                clicked=close(owned)
+            elif has_value(owned,qa.LOCALES["en"][4]) and (home:=qa.only_control(owned,qa.APP_HOME)):
+                tap(home);clicked=True
+        if attempt<7:pause(.65)
+    raise Hold("CHAT_MENU_KNOWN_CONTROL_NOT_STABLE" if clicked else "CHAT_MENU_NO_OWNED_RECOVERY")
+
 def control(a,model,hash_,ctx,apk,arm,c,metrics):
     sdk=Path(os.environ["ANDROID_HOME"])
     with guest(sdk):
         d=a.out/f"smoke-{ctx}";d.mkdir()
         must(q.smoke(argparse.Namespace(commit=APP,apk_sha256=apk,apk=a.apk,out=d,execute_smoke=True,disposable_offline=True))==0,"INSTALL")
         must(build_identity(c,apk,json.loads((d/"smoke.json").read_text()).get("checks",{}),arm),"APK_IDENTITY")
-        tag=fixture(model,hash_)
+        tag=import_owned_fixture(model,hash_)
         stamp=lambda:owned_fingerprint(q.adb,SER,q.PACKAGE,lambda:qa.local_inventory(SER)[0]=={tag})
         start=stamp()
         n=seen(lambda z:qa.only_control(z,qa.APP_HOME),"HOME")
