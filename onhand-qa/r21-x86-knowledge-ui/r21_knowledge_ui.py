@@ -1,7 +1,7 @@
 """Actual reviewed Knowledge UI only, with exact synthetic local source; never a reward flow."""
 import argparse,json,os,re,shlex,subprocess
 from pathlib import Path
-from r21_fixture import TITLE,TEXT,QUERY,QUESTION,chunks,source_receipt
+from r21_fixture import TITLE,TEXT,QUERY,QUESTION,chunks,reviewed
 from ui_r16 import button,fixture,guest,locate,offline,owned_fingerprint,owned_lines,seen
 from ui_r16 import q,qa,SER
 from workflow_x86 import field,hide_keyboard
@@ -39,7 +39,12 @@ def at(n):
 def has_value(n,s):
     return any((x.get("text") or "")==s for x in at(n))
 def value(s):
-    return lambda ns:any(source_receipt(x.get("text")) for x in at(ns)) if s is None else has_value(ns,s)
+    return lambda ns:has_value(ns,s)
+def review_id(ns):
+    matches={m.group(1) for x in at(ns) if (m:=re.fullmatch(r"Source ID: ([A-Za-z0-9_-]{1,64})",x.get("text") or ""))}
+    return next(iter(matches)) if len(matches)==1 else None
+def saved_source(ns,source_id):
+    return qa.only_control(ns,TITLE+" · "+source_id)
 def click(label,code):
     button(SCREEN,label,code,already_scoped=True)
 def open_knowledge():
@@ -64,16 +69,20 @@ def add_source():
     type_reviewed("Title",TITLE);type_reviewed("Source text",TEXT)
     click("Review exact snapshot","REVIEW_SOURCE")
     must(locate(SCREEN,value(TEXT),already_scoped=True),"SNAPSHOT_NOT_EXACT")
+    source_id=locate(SCREEN,review_id,already_scoped=True,up_first=True)
+    must(source_id,"REVIEW_SOURCE_ID")
     click("Save","SAVE_SOURCE")
-    must(locate(SCREEN,value(TITLE),already_scoped=True,up_first=True),"SOURCE_NOT_SAVED")
-def ask(tag):
+    seen(value("Saved and verified."),"SAVE_NOT_VERIFIED")
+    must(locate(SCREEN,lambda n:saved_source(n,source_id),already_scoped=True,up_first=True),"SOURCE_NOT_SAVED")
+    return source_id
+def ask(tag,source_id):
     click("Ask using knowledge","ASK")
     valid={"Model: "+tag,"Model: "+tag.removesuffix(":latest")}
     must(locate(SCREEN,lambda n:any(x.get("text") in valid for x in at(n)),already_scoped=True,up_first=True),"WRONG_MODEL")
     type_reviewed("Exact query (up to 120 UTF-16 units)",QUERY)
     type_reviewed("Question",QUESTION)
     click("Review exact snapshot","REVIEW_QUESTION")
-    must(locate(SCREEN,value(None),already_scoped=True),"EXACT_QUESTION_NOT_REVIEWED")
+    must(locate(SCREEN,value(reviewed(source_id)),already_scoped=True),"EXACT_QUESTION_NOT_REVIEWED")
     click("Generate local answer","GENERATE")
 def build_identity(c,apk,check,arm):
     return c.get("source_apk")==arm and c.get("cpu_only_x86_probe")==apk and apk!=arm and (
@@ -98,7 +107,7 @@ def control(a,model,hash_,ctx,apk,arm,c,metrics):
         n=seen(lambda z:qa.only_control(z,qa.APP_HOME),"HOME")
         qa.tap(SER,qa.only_control(n,qa.APP_HOME))
         must(offline(),"NOT_OFFLINE")
-        open_knowledge();add_source();ask(tag)
+        open_knowledge();source_id=add_source();ask(tag,source_id)
         result,_=qa.wait_ui(SER,(lambda n:has_value(n,FAILED)) if ctx==128 else (lambda n:qa.own_text(n,NOTICE)),tries=56)
         w=observation(owned_lines())
         metrics["wire"]=w
@@ -114,7 +123,8 @@ def control(a,model,hash_,ctx,apk,arm,c,metrics):
         n=seen(lambda z:qa.own_text(z,"Test advertisement") or qa.only_control(z,"Chat tools"),"COLD_HOME")
         qa.close_known_startup_dialog(SER,n)
         open_knowledge()
-        must(locate(SCREEN,value(TITLE),already_scoped=True) and not qa.own_text(qa.ui_nodes(SER),NOTICE),"COLD_SOURCE_STATE")
+        must(locate(SCREEN,lambda n:saved_source(n,source_id),already_scoped=True) and
+             not qa.own_text(qa.ui_nodes(SER),NOTICE),"COLD_SOURCE_STATE")
         metrics["cold_source_only"]=True
 def run(a):
     r={"scope":SCOPE,"status":"HELD"};stage="PINS"
