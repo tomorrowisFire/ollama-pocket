@@ -297,6 +297,12 @@ R053_REVISION = 'F12-r053-no-silent-document-truncation'
 R053_BASELINE = '79f920069ecd5f5ab37a13c35130d8fce06eda1d'
 R053_BLOBS = {'app/src/main/java/com/ollamapocket/app/DocumentBatchRunner.java': '7501b19e1ac8daa6353ade24a6d8807279a2d7a5'}
 R053_CONTROL_FILES = R049_CONTROL_FILES
+
+R054_REVISION = 'F12-r054-reviewed-input-capacity-ux'
+R054_BASELINE = 'f38a4b86514c490ef4fa72597fa7b351ec95687d'
+R054_MODIFY = {'app/src/main/java/com/ollamapocket/app/OllamaHttp.java': '8a3095f74ba6698d4363a7bbebb552282050640d', 'app/src/main/java/com/ollamapocket/app/DocumentBatchRunner.java': 'a02cdf69573314f0a17c8337200ecb7e0518ec98', 'app/src/main/java/com/ollamapocket/app/DocumentBatchUi.java': '9d596ac465d9a025f6157bef1fef9facfd550a9a', 'app/src/main/java/com/ollamapocket/app/KnowledgeWorkspaceUi.java': 'ffbe64ec90175bbe4c851fb90d381ac63abe334f'}
+R054_ADD = {'app/src/main/java/com/ollamapocket/app/ReviewedInputCapacity.java': 'd0c804371d0c98f04095338dcd1de1d926fd75c4', 'tests/ReviewedInputCapacityTest.java': '2be3e07ed5ec19601990e3347960832eac1eb961', 'app/src/main/res/values/reviewed_input_capacity.xml': 'b4a4f74a7a118015aa1737037a44cd23d7b94e9f', 'app/src/main/res/values-b+zh+Hans/reviewed_input_capacity.xml': 'c45decc0b3116d1a1eb448d9be0e87b6dd012c80', 'app/src/main/res/values-b+zh+Hant/reviewed_input_capacity.xml': 'b9d0e842bdef9e90a1739bc872a4e6fd7a4b8c87', 'app/src/main/res/values-ja/reviewed_input_capacity.xml': '750b81e40879f2050e703cdddf9f53ff882ee0cd', 'app/src/main/res/values-ko/reviewed_input_capacity.xml': '99e10dac82d1129e3572e70c73232d01c5ba7284'}
+R054_CONTROLS = R049_CONTROL_FILES
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -491,6 +497,20 @@ def audit_r053(prior, after):
             failures.append("r053 controlled checkpoint missing, unchanged or wrong mode: " + path)
     return failures
 
+def audit_r054(prior, after):
+    bad = audit(prior, after, frozenset(R054_MODIFY) | R054_CONTROLS, frozenset(R054_ADD))
+    for path, sha in R054_MODIFY.items():
+        if path not in prior or prior.get(path) == after.get(path) or after.get(path) != ("100644", "blob", sha):
+            bad.append("r054 modified path differs from exact reviewed input scope: " + path)
+    for path, sha in R054_ADD.items():
+        if path in prior or after.get(path) != ("100644", "blob", sha):
+            bad.append("r054 new path differs from exact reviewed input scope: " + path)
+    for path in R054_CONTROLS:
+        if path not in prior or prior.get(path) == after.get(path) or after.get(path, ())[:2] != ("100644", "blob"):
+            bad.append("r054 control missing, unchanged or wrong mode: " + path)
+    return bad
+
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -558,21 +578,22 @@ def main():
             prior42=read_tree(R042_BASELINE)
             failures.extend(audit_r041(prior41,prior42))
             failures.extend(audit_r042(prior42,after))
-        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION):
+        elif checkpoint.get("revision") in (R043_REVISION,R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION):
             revision=checkpoint.get("revision")
-            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
-            r045=revision in (R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
-            r046=revision in (R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
-            r047=revision in (R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
-            r048=revision in (R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
-            r049=revision in (R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
-            r050=revision in (R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION)
-            r051=revision in (R051_REVISION,R052_REVISION,R053_REVISION)
-            r052=revision in (R052_REVISION,R053_REVISION)
-            r053=revision==R053_REVISION
-            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE,R047_REVISION:R047_BASELINE,R048_REVISION:R048_BASELINE,R049_REVISION:R049_BASELINE,R050_REVISION:R050_BASELINE,R051_REVISION:R051_BASELINE,R052_REVISION:R052_BASELINE,R053_REVISION:R053_BASELINE}
+            r044=revision in (R044_REVISION,R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION)
+            r045=revision in (R045_REVISION,R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION)
+            r046=revision in (R046_REVISION,R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION)
+            r047=revision in (R047_REVISION,R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION)
+            r048=revision in (R048_REVISION,R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION)
+            r049=revision in (R049_REVISION,R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION)
+            r050=revision in (R050_REVISION,R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION)
+            r051=revision in (R051_REVISION,R052_REVISION,R053_REVISION,R054_REVISION)
+            r052=revision in (R052_REVISION,R053_REVISION,R054_REVISION)
+            r053=revision in (R053_REVISION,R054_REVISION)
+            r054=revision==R054_REVISION
+            expected_prior={R043_REVISION:R043_BASELINE,R044_REVISION:R044_BASELINE,R045_REVISION:R045_BASELINE,R046_REVISION:R046_BASELINE,R047_REVISION:R047_BASELINE,R048_REVISION:R048_BASELINE,R049_REVISION:R049_BASELINE,R050_REVISION:R050_BASELINE,R051_REVISION:R051_BASELINE,R052_REVISION:R052_BASELINE,R053_REVISION:R053_BASELINE,R054_REVISION:R054_BASELINE}
             if checkpoint.get("priorCandidate") != expected_prior[revision]:
-                print("Source scope: BLOCKED (r043/r044/r045/r046/r047/r048/r049/r050/r051/r052/r053 predecessor identity)")
+                print("Source scope: BLOCKED (r043/r044/r045/r046/r047/r048/r049/r050/r051/r052/r053/r054 predecessor identity)")
                 return 1
             for ancestor, successor in zip((F12_BASELINE,R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE),
                                            (R039_BASELINE,R040_BASELINE,R041_BASELINE,R042_BASELINE,R043_BASELINE,head)):
@@ -637,7 +658,14 @@ def main():
                                                     git("merge-base", "--is-ancestor", R053_BASELINE, head)
                                                     prior53=read_tree(R053_BASELINE)
                                                     failures.extend(audit_r052(prior52,prior53))
-                                                    failures.extend(audit_r053(prior53,after))
+                                                    if r054:
+                                                        git("merge-base", "--is-ancestor", R053_BASELINE, R054_BASELINE)
+                                                        git("merge-base", "--is-ancestor", R054_BASELINE, head)
+                                                        prior54=read_tree(R054_BASELINE)
+                                                        failures.extend(audit_r053(prior53,prior54))
+                                                        failures.extend(audit_r054(prior54,after))
+                                                    else:
+                                                        failures.extend(audit_r053(prior53,after))
                                                 else:
                                                     failures.extend(audit_r052(prior52,after))
                                             else:

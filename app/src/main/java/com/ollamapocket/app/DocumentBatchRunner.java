@@ -21,6 +21,8 @@ final class DocumentBatchRunner {
     private int requestCeiling;
     // In-memory diagnostic counters: dispatched chat requests, including failed/cancelled streams.
     private volatile int requests;
+    private volatile boolean nativeContextRejected;
+    boolean nativeContextRejected(){return nativeContextRejected;}
     private volatile long elapsedMillis;
     int requests(){return requests;}
     long elapsedMillis(){return elapsedMillis;}
@@ -134,12 +136,15 @@ final class DocumentBatchRunner {
             if(stopped())throw new IOException("Batch stopped");
             if(requests>=planRequestCeiling())throw new IOException("Batch request limit");
             requests++;
-            OllamaHttp.streamChat(c,body,item->{
+            OllamaHttp.streamReviewedChat(c,body,item->{
                 if(stopped())throw new IOException("Batch stopped");
                 response.accept(item);
             },()->reason()!=Stop.NONE);
             if(stopped()||response.truncated())throw new IOException("Batch incomplete");
             return DocumentBatchPolicy.checked(response.text(),maxChars);
+        }catch(ReviewedInputCapacity.Rejected error){
+            nativeContextRejected=true;
+            throw error;
         }finally{control.release(c);disconnect(c);}
     }
 }

@@ -293,7 +293,9 @@ final class KnowledgeWorkspaceUi {
         },error->{
             answerRunner=null;
             if(error instanceof ProjectTransactions.TransactionFailure){blocked(R.string.project_stale);return;}
-            answerReview(plan);status(active.reason()==DocumentBatchRunner.Stop.NONE?R.string.batch_failed:R.string.batch_stopped);
+            answerReview(plan);
+            status(active.reason()!=DocumentBatchRunner.Stop.NONE?R.string.batch_stopped:
+                   error instanceof ReviewedInputCapacity.Rejected?R.string.reviewed_input_context_full:R.string.batch_failed);
         });
         if(started&&valid(token)&&notice==screen&&answerRunner==active)stop.setEnabled(true);
         else if(answerRunner==active){answerRunner=null;active.cancel();}

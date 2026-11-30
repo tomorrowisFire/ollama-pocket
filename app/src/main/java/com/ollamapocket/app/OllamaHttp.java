@@ -123,16 +123,20 @@ public final class OllamaHttp {
     }
 
     private static InputStream checkedStream(HttpURLConnection conn) throws Exception {
-        return checkedStream(conn,null);
+        return checkedStream(conn,null,false);
     }
 
-    private static InputStream checkedStream(HttpURLConnection conn,WorkflowTransportProbe probe) throws Exception {
+    private static InputStream checkedStream(HttpURLConnection conn,WorkflowTransportProbe probe,boolean reviewed) throws Exception {
         int code = conn.getResponseCode();
         if(probe!=null)probe.headers(code);
         if (code < 200 || code >= 300) {
             InputStream err = conn.getErrorStream();
             String message = err == null ? "" : readText(err, 8192);
             if(probe!=null)probe.classify(code,message);
+            if(reviewed){
+                if(ReviewedInputCapacity.rejected(code,conn.getContentType(),message)) throw new ReviewedInputCapacity.Rejected();
+                throw new IOException("Local reviewed request failed (HTTP " + code + ")");
+            }
             throw new IOException("Ollama HTTP " + code + ": " + message);
         }
         return conn.getInputStream();
@@ -191,13 +195,24 @@ public final class OllamaHttp {
 
     static void streamChat(HttpURLConnection connection,JSONObject request,ChunkListener listener,
                            BooleanSupplier cancelled,WorkflowTransportProbe probe)throws Exception{
+        streamChat(connection,request,listener,cancelled,probe,false);
+    }
+    static void streamReviewedChat(HttpURLConnection connection,JSONObject request,ChunkListener listener,
+                                   BooleanSupplier cancelled)throws Exception{
+        if(!Boolean.FALSE.equals(request.opt("truncate")) ||
+            !(BASE + "/api/chat").equals(connection.getURL().toString()) ||
+            connection.getInstanceFollowRedirects()) throw new IllegalArgumentException("Reviewed local request required");
+        streamChat(connection,request,listener,cancelled,null,true);
+    }
+    private static void streamChat(HttpURLConnection connection,JSONObject request,ChunkListener listener,
+                                   BooleanSupplier cancelled,WorkflowTransportProbe probe,boolean reviewed)throws Exception{
         try{
             LocalStreamCancellation.check(cancelled);
             if(probe!=null)probe.phase(WorkflowTransportProbe.Phase.WRITING_REQUEST);
             write(connection,request);
             if(probe!=null)probe.phase(WorkflowTransportProbe.Phase.AWAITING_HEADERS);
             LocalStreamCancellation.check(cancelled);
-            try(BufferedReader reader=LocalInferenceStream.strictUtf8(checkedStream(connection,probe))){
+            try(BufferedReader reader=LocalInferenceStream.strictUtf8(checkedStream(connection,probe,reviewed))){
                 if(probe!=null)probe.phase(WorkflowTransportProbe.Phase.WAITING_FIRST_FRAME);
                 if(probe==null)LocalInferenceStream.ndjson(reader,listener::onChunk,true,cancelled);
                 else LocalInferenceStream.ndjson(reader,item->{

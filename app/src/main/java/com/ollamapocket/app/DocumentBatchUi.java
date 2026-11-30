@@ -999,7 +999,8 @@ final class DocumentBatchUi {
                 status.setText(R.string.deep_follow_done);progress.setProgress(1);
             }catch(IllegalArgumentException invalid){session.discardCompletion(receipt);status.setText(R.string.deep_follow_failed);}
         },error->{
-            runner=null;status.setText(cancelRequested?R.string.batch_stopped:R.string.deep_follow_failed);
+            runner=null;status.setText(cancelRequested?R.string.batch_stopped:
+                error instanceof ReviewedInputCapacity.Rejected?R.string.reviewed_input_context_full:R.string.deep_follow_failed);
         });
         if(!started&&runner==active){runner=null;active.cancel();status.setText(R.string.deep_follow_failed);enabled();}
     }
@@ -1073,6 +1074,7 @@ final class DocumentBatchUi {
                 runner=null;
                 int terminalStatus=finished.status==DocumentBatchPolicy.Status.COMPLETED?R.string.batch_completed:
                     finished.status==DocumentBatchPolicy.Status.STOPPED?stopLabel(active.reason()):
+                    active.nativeContextRejected()?R.string.reviewed_input_context_full:
                     finished.contextLimited?R.string.batch_context_limit:R.string.batch_failed;
                 String terminalReason=finished.status==DocumentBatchPolicy.Status.STOPPED?
                     (active.reason()==DocumentBatchRunner.Stop.NONE?"UNKNOWN":active.reason().name()):null;

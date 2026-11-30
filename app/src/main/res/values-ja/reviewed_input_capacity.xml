@@ -1,0 +1,3 @@
+<resources>
+    <string name="reviewed_input_context_full">選択したモデルは確認した入力を一度にすべて読めないため、回答は完了しませんでした。入力を短くするか、より長い入力を扱えるモデルを使用してください。</string>
+</resources>
