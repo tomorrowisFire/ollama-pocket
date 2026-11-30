@@ -132,7 +132,7 @@ jobs:
           name: OnHand-r048-Workflow-Sample-Check-Evidence
           path: |
             ${{ runner.temp }}/onhand-qa/boot-status.log
-            ${{ runner.temp }}/onhand-qa/r048-offline-sample-check/exact-draft-reorder.json
+            ${{ runner.temp }}/onhand-qa/r048-offline-sample-check/exact-sample-check.json
             ${{ runner.temp }}/onhand-qa/r048-offline-sample-check/smoke/smoke.json
           if-no-files-found: warn
           retention-days: 7
