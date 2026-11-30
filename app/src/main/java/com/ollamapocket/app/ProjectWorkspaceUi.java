@@ -223,13 +223,13 @@ final class ProjectWorkspaceUi {
                 if(selection.ordinal>0){
                     final int ordinal=selection.ordinal;
                     if(ordinal<a.current().ordinal)button(R.string.project_compare_open,()->compareVersions(state,p,a,ordinal));
-                    version(a.version(ordinal));contextButton(state,p.id,a.id,ordinal);label(s(R.string.project_restore_note),false);
+                    version(p.id,a.id,a.version(ordinal));contextButton(state,p.id,a.id,ordinal);label(s(R.string.project_restore_note),false);
                     button(s(R.string.project_restore),ProjectWorkspacePolicy.canRestore(a,ordinal),
                         ()->confirm(R.string.project_restore,R.string.project_restore_message,
                             ()->save(st->ProjectLibrary.restoreArtifact(st,pid,aid,ordinal,ProjectWorkspacePolicy.savedAt(a,System.currentTimeMillis())),
                                 new ProjectWorkspacePolicy.Selection(pid,aid,0))));
                 }else{
-                    version(a.current());contextButton(state,p.id,a.id,a.current().ordinal);
+                    version(p.id,a.id,a.current());contextButton(state,p.id,a.id,a.current().ordinal);
                     button(R.string.project_rename,()->artifactEditor(p,a,true));
                     button(s(R.string.project_new_version),ProjectWorkspacePolicy.canAppend(a),()->artifactEditor(p,a,false));
                     if(!ProjectWorkspacePolicy.canAppend(a))label(s(R.string.project_version_limit),false);
@@ -479,7 +479,7 @@ final class ProjectWorkspaceUi {
         // Preserve whitespace and the exact stored changed region, including non-viewer-compatible text.
         label(span,true);
     }
-    private void version(ProjectLibrary.Version v){
+    private void version(String projectId,String artifactId,ProjectLibrary.Version v){
         label(s(R.string.project_version,v.ordinal)+" · "+DateFormat.getDateTimeInstance().format(new Date(v.saved)),false);
         readText(R.string.project_text,v.text);label(v.text,true);
         final long token=session.token();
@@ -489,8 +489,9 @@ final class ProjectWorkspaceUi {
             if(!(owner instanceof MainActivity)||reviewed==null||snapshot!=reviewed||report!=null)return;
             try{
                 ArtifactFileExport payload=ArtifactFileExport.prepare(ArtifactFileExport.Format.PROJECT_TEXT,v.text);
-                ((MainActivity)owner).requestWorkspaceArtifactExport(payload,
-                    ()->ownsModal&&valid(token)&&notice==screen&&snapshot==reviewed&&report==null&&!WORK.busy()&&confirmation==null&&dialog!=null&&dialog.isShowing(),true);
+                PendingProjectExport source=PendingProjectExport.reviewed(projectId,artifactId,v.ordinal,payload);
+                ((MainActivity)owner).requestProjectVersionFile(payload,source,
+                    ()->ownsModal&&valid(token)&&notice==screen&&snapshot==reviewed&&report==null&&!WORK.busy()&&confirmation==null&&dialog!=null&&dialog.isShowing());
             }catch(IllegalArgumentException e){status(R.string.artifact_file_export_invalid);}
         });
     }

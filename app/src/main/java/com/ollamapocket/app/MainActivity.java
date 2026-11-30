@@ -168,6 +168,7 @@ public final class MainActivity extends Activity {
     private boolean exportJson,chatExportWriting;
     // Explicit snapshot, deliberately not persisted in Activity state or preferences.
     private ArtifactFileExport artifactExportPending;
+    private PendingProjectExport projectExportPending;
     private boolean artifactExportWriting;
     private AlertDialog artifactExportReview;
     private LinearLayout localChatContent,chatModeBar;
@@ -508,6 +509,11 @@ public final class MainActivity extends Activity {
             exportDigest=state.getString("exportDigest","");
             exportModel=state.getString("exportModel","");
             exportJson=state.getBoolean("exportJson",false);
+            Bundle pending=state.getBundle("pendingProjectVersionExport");
+            if(pending!=null){
+                projectExportPending=PendingProjectExport.restore(pending.getString("project"),
+                    pending.getString("artifact"),pending.getInt("ordinal",0),pending.getString("digest"));
+            }
         }
         // Draft recovery uses the current per-conversation preference only.
         // A saved Bundle from before a completed turn must not resurrect its prompt.
@@ -556,6 +562,14 @@ public final class MainActivity extends Activity {
         out.putString("batchScope",batchScope);out.putString("batchModel",batchModel);out.putInt("batchEncoding",batchEncoding);
         out.putString("exportScope",exportScope);out.putString("exportDigest",exportDigest);
         out.putString("exportModel",exportModel);out.putBoolean("exportJson",exportJson);
+        if(projectExportPending!=null){
+            Bundle pending=new Bundle();
+            pending.putString("project",projectExportPending.projectId);
+            pending.putString("artifact",projectExportPending.artifactId);
+            pending.putInt("ordinal",projectExportPending.ordinal);
+            pending.putString("digest",projectExportPending.digest);
+            out.putBundle("pendingProjectVersionExport",pending);
+        }
         saveLocalDraft();
     }
     @Override public void onWindowFocusChanged(boolean focused){
@@ -618,7 +632,7 @@ public final class MainActivity extends Activity {
         super.onLowMemory();searchCache.clear();
     }
     @Override protected void onDestroy() {
-        artifactExportPending=null;
+        artifactExportPending=null;projectExportPending=null;
         visionPickerPending=false;pendingVisionUri=null;pendingDeepBatch=null;
         closeWorkbench();saveLocalDraft();
         VoiceModelsUi.cancel(this);
@@ -5060,7 +5074,7 @@ public final class MainActivity extends Activity {
 
     private void clearExportRequest(){exportScope="";exportDigest="";exportModel="";exportJson=false;}
     private boolean chatExportOccupied(){
-        return !exportScope.isEmpty()||chatExportWriting||artifactExportPending!=null||artifactExportWriting||artifactExportReview!=null;
+        return !exportScope.isEmpty()||chatExportWriting||artifactExportPending!=null||projectExportPending!=null||artifactExportWriting||artifactExportReview!=null;
     }
     private void chooseChatExport(){
         if(chatExportOccupied()){toast(getString(R.string.busy));return;}
@@ -5092,7 +5106,7 @@ public final class MainActivity extends Activity {
         String scope=exportScope,hash=exportDigest,model=exportModel;boolean json=exportJson;
         clearExportRequest();
         if(result!=RESULT_OK||data==null||data.getData()==null)return;
-        if(guestOnly||isFinishing()||isDestroyed()||chatExportWriting||artifactExportPending!=null||artifactExportWriting||
+        if(guestOnly||isFinishing()||isDestroyed()||chatExportWriting||artifactExportPending!=null||projectExportPending!=null||artifactExportWriting||
             !"content".equals(data.getData().getScheme())||scope.isEmpty()||model.isEmpty()||
             !scope.startsWith("chat_v4_"+model+"_")||hash.length()!=64){
             toast(getString(R.string.chat_export_changed));return;
@@ -5132,16 +5146,21 @@ public final class MainActivity extends Activity {
     }
     private boolean canExportArtifact(boolean projectModal,java.util.function.BooleanSupplier guard){
         return foreground&&!guestOnly&&!isFinishing()&&!isDestroyed()&&activeTab==0&&!isUiBusy(projectModal)&&
-            artifactExportPending==null&&!artifactExportWriting&&exportScope.isEmpty()&&!chatExportWriting&&guard.getAsBoolean();
+            artifactExportPending==null&&projectExportPending==null&&!artifactExportWriting&&exportScope.isEmpty()&&!chatExportWriting&&guard.getAsBoolean();
     }
     void requestArtifactExport(ArtifactFileExport payload){
-        requestArtifactExport(payload,()->true,false,false);
+        requestArtifactExport(payload,()->true,false,false,null);
     }
     void requestWorkspaceArtifactExport(ArtifactFileExport payload,java.util.function.BooleanSupplier guard,boolean projectModal){
         if(cloudMode||guard==null){toast(getString(R.string.busy));return;}
-        requestArtifactExport(payload,()->!cloudMode&&guard.getAsBoolean(),projectModal,true);
+        requestArtifactExport(payload,()->!cloudMode&&guard.getAsBoolean(),projectModal,true,null);
     }
-    private void requestArtifactExport(ArtifactFileExport payload,java.util.function.BooleanSupplier guard,boolean projectModal,boolean workspace){
+    void requestProjectVersionFile(ArtifactFileExport payload,PendingProjectExport source,java.util.function.BooleanSupplier guard){
+        if(cloudMode||guard==null||source==null){toast(getString(R.string.busy));return;}
+        requestArtifactExport(payload,()->!cloudMode&&guard.getAsBoolean(),true,true,source);
+    }
+    private void requestArtifactExport(ArtifactFileExport payload,java.util.function.BooleanSupplier guard,
+            boolean projectModal,boolean workspace,PendingProjectExport source){
         if(payload==null||artifactExportReview!=null||!canExportArtifact(projectModal,guard)){toast(getString(R.string.busy));return;}
         final String filename=payload.filename(Math.max(0L,System.currentTimeMillis()));
         AlertDialog review=new AlertDialog.Builder(this).setTitle(R.string.artifact_file_export_title)
@@ -5149,13 +5168,13 @@ public final class MainActivity extends Activity {
             .setNegativeButton(R.string.cancel,null)
             .setPositiveButton(R.string.ok,(d,w)->{
                 if(artifactExportReview!=d||!canExportArtifact(projectModal,guard)){toast(getString(R.string.busy));return;}
-                artifactExportPending=payload;
+                artifactExportPending=payload;projectExportPending=source;
                 try{
                     Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT);
                     picker.addCategory(Intent.CATEGORY_OPENABLE);picker.setType(payload.format.mime);
                     picker.putExtra(Intent.EXTRA_TITLE,filename);
                     startActivityForResult(picker,EXPORT_ARTIFACT);
-                }catch(RuntimeException e){artifactExportPending=null;toast(getString(R.string.chat_export_unavailable));}
+                }catch(RuntimeException e){artifactExportPending=null;projectExportPending=null;toast(getString(R.string.chat_export_unavailable));}
             }).create();
         artifactExportReview=review;
         review.setOnDismissListener(d->{if(artifactExportReview==d)artifactExportReview=null;});
@@ -5166,9 +5185,10 @@ public final class MainActivity extends Activity {
     }
     private void finishArtifactExport(int result,Intent data){
         final ArtifactFileExport payload=artifactExportPending;
-        artifactExportPending=null;
+        final PendingProjectExport source=projectExportPending;
+        artifactExportPending=null;projectExportPending=null;
         if(result!=RESULT_OK)return;
-        if(payload==null||guestOnly||isFinishing()||isDestroyed()||artifactExportWriting||
+        if((payload==null&&source==null)||(source!=null&&cloudMode)||guestOnly||isFinishing()||isDestroyed()||artifactExportWriting||
             chatExportWriting||!exportScope.isEmpty()||data==null||data.getData()==null||!"content".equals(data.getData().getScheme())){
             toast(getString(R.string.artifact_file_export_expired));return;
         }
@@ -5177,8 +5197,16 @@ public final class MainActivity extends Activity {
             io.execute(()->{
                 int message=R.string.artifact_file_export_failed;
                 try{
+                    ArtifactFileExport selected=payload;
+                    if(selected==null){
+                        ProjectLibrary.State snapshot=new ProjectStore(getApplicationContext()).read().value;
+                        ProjectLibrary.Version exact=snapshot.project(source.projectId)
+                            .artifact(source.artifactId).version(source.ordinal);
+                        selected=source.verify(exact.text);
+                    }
+                    if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException("Export interrupted");
                     try(java.io.OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
-                        payload.writeTo(out);
+                        selected.writeTo(out);
                     }
                     // Closing the provider is part of the operation; interrupted work is not success.
                     if(!Thread.currentThread().isInterrupted())message=R.string.artifact_file_export_done;

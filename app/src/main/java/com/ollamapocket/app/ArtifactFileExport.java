@@ -37,6 +37,15 @@ final class ArtifactFileExport {
         }catch(CharacterCodingException e){throw new IllegalArgumentException("Invalid artifact Unicode",e);}
     }
     int size(){return bytes.length;}
+    String digest(){
+        try{
+            byte[] sum=java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder result=new StringBuilder(sum.length*2);
+            final String alphabet="0123456789abcdef";
+            for(byte b:sum){result.append(alphabet.charAt((b&255)>>>4));result.append(alphabet.charAt(b&15));}
+            return result.toString();
+        }catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
+    }
     String filename(long timestamp){
         if(timestamp<0)throw new IllegalArgumentException("Invalid timestamp");
         return "OnHand-AI-"+format.stem+"-"+timestamp+"."+format.extension;
