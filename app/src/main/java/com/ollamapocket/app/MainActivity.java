@@ -2232,8 +2232,8 @@ public final class MainActivity extends Activity {
         return getString(R.string.download_layer_percent,label,percent);
     }
 
-    private void refreshModels(){refreshModels(null);}
-    private void refreshModels(Runnable afterValidSnapshot) {
+    private void refreshModels(){refreshModels(null,null);}
+    private void refreshModels(Runnable afterValidSnapshot,Runnable afterUnavailable) {
         final long sequence=++installedModelRefreshSerial;
         io.execute(()->{
             try {
@@ -2265,12 +2265,14 @@ public final class MainActivity extends Activity {
                     if(ModelTileCatalog.acceptSnapshot(sequence,installedModelRefreshSerial,isFinishing()||isDestroyed())){
                         updateModels(names,descriptions,quantizations,actualSizes,actualDigests);
                         if(afterValidSnapshot!=null)afterValidSnapshot.run();
-                    }
+                    }else if(!isFinishing()&&!isDestroyed()&&afterUnavailable!=null)afterUnavailable.run();
                 });
             }catch(Exception error){
                 ui.post(()->{
-                    if(modelRows==null||!ModelTileCatalog.acceptSnapshot(sequence,installedModelRefreshSerial,isFinishing()||isDestroyed()))return;
-                    renderInstalledModels(); // Keep the last valid installed snapshot on an invalid or failed response.
+                    if(isFinishing()||isDestroyed())return;
+                    if(modelRows!=null&&ModelTileCatalog.acceptSnapshot(sequence,installedModelRefreshSerial,false))
+                        renderInstalledModels(); // Keep the last valid installed snapshot on an invalid or failed response.
+                    if(afterUnavailable!=null)afterUnavailable.run();
                 });
             }
         });
@@ -3436,14 +3438,16 @@ public final class MainActivity extends Activity {
                 renderInstalledModels();
                 pullButton.setEnabled(true); pullButton.setAlpha(1f);
                 cancelPullButton.setEnabled(false); cancelPullButton.setVisibility(View.GONE);
-                progressStatus.setText(pullCancelled?getString(R.string.download_stopped):failure!=null?getString(R.string.download_failed,UiText.error(this,failure)):getString(R.string.download_completed,verifiedTag));
+                boolean confirming=!pullCancelled&&failure==null;
+                progressStatus.setText(pullCancelled?getString(R.string.download_stopped):failure!=null?
+                    getString(R.string.download_failed,UiText.error(this,failure)):
+                    model+" · "+getString(R.string.diag_models_check));
                 lastFailedPullModel=!pullCancelled&&failure!=null?model:"";
                 if(downloadRetryButton!=null)
                     downloadRetryButton.setVisibility(lastFailedPullModel.isEmpty()?View.GONE:View.VISIBLE);
-                downloadProgress.setIndeterminate(false);
-                if (failure == null && !pullCancelled) downloadProgress.setProgress(100);
-                else downloadProgress.setVisibility(View.GONE);
-                if (failure == null && !pullCancelled) {
+                downloadProgress.setIndeterminate(confirming);
+                if(!confirming)downloadProgress.setVisibility(View.GONE);
+                if(confirming){
                     refreshModels(()->{
                         if(serial!=pullSerial||pullCancelled)return;
                         String installed=ModelTileCatalog.resolveInstalledTag(model,knownModels);
@@ -3451,9 +3455,13 @@ public final class MainActivity extends Activity {
                             progressStatus.setText(getString(R.string.download_failed,getString(R.string.model_install_unconfirmed)));
                             lastFailedPullModel=model;
                             if(downloadRetryButton!=null)downloadRetryButton.setVisibility(View.VISIBLE);
+                            downloadProgress.setIndeterminate(false);
                             downloadProgress.setVisibility(View.GONE);
                             return;
                         }
+                        progressStatus.setText(getString(R.string.download_completed,installed));
+                        downloadProgress.setIndeterminate(false);
+                        downloadProgress.setProgress(100);
                         new AlertDialog.Builder(this).setTitle(getString(R.string.model_ready))
                             .setMessage(getString(R.string.download_ready_message,installed))
                             .setNegativeButton(getString(R.string.stay_models), null)
@@ -3461,6 +3469,11 @@ public final class MainActivity extends Activity {
                                 if(serial!=pullSerial||isUiBusy()||!knownModels.contains(installed)){toast(getString(R.string.need_model));return;}
                                 selectModel(installed);showTab(0);
                             }).show();
+                    },()->{
+                        if(serial!=pullSerial||pullCancelled)return;
+                        progressStatus.setText(getString(R.string.model_install_unconfirmed));
+                        downloadProgress.setIndeterminate(false);
+                        downloadProgress.setVisibility(View.GONE);
                     });
                 }
             });

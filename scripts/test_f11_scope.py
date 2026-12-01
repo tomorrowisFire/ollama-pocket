@@ -218,6 +218,13 @@ R039_BLOBS = {
     "tests/ModelVariantCatalogTest.java": "a9fe44f8cf56dea9250e2c0bea2614d632a35c3a",
 }
 R039_CONTROL_FILES = frozenset((CHECKPOINT, "scripts/test_f11_scope.py"))
+# Direct official-baseline port of the reviewed install-confirmation behavior.
+R060_REVISION = "F12-r060-narrow-install-confirmation"
+R060_BASELINE = "44115becdd18317de005982b469fa742f24ab891"
+R060_PATH = "app/src/main/java/com/ollamapocket/app/MainActivity.java"
+R060_BLOB = "097276825e0e76ef060976c48b6a57a0d2ac06cc"
+R060_WORKFLOW = ".github/workflows/build-coop-apk.yml"
+R060_WORKFLOW_BLOB = "432e0af9e0764e0d4ea91ca697266d5f40c5b284"
 SHA = re.compile(r"[0-9a-f]{40}")
 
 def git(*args):
@@ -266,6 +273,18 @@ def audit_r039(prior, after):
             failures.append("r039 product blob is missing, unexpected or wrong mode: " + path)
     return failures
 
+def audit_r060(prior, after):
+    allowed = frozenset((R060_PATH, R060_WORKFLOW)) | R039_CONTROL_FILES
+    failures = audit(prior, after, allowed, frozenset())
+    for path in allowed:
+        if prior.get(path) == after.get(path):
+            failures.append("r060 required file did not change: " + path)
+    if after.get(R060_PATH) != ("100644", "blob", R060_BLOB):
+        failures.append("r060 exact product blob mismatch: " + R060_PATH)
+    if after.get(R060_WORKFLOW) != ("100644", "blob", R060_WORKFLOW_BLOB):
+        failures.append("r060 exact debug-workflow blob mismatch: " + R060_WORKFLOW)
+    return failures
+
 def main():
     checkpoint = json.loads(Path(CHECKPOINT).read_text(encoding="utf-8"))
     stage=checkpoint.get("stage")
@@ -291,6 +310,17 @@ def main():
             prior=read_tree(R039_BASELINE)
             failures.extend(audit(before,prior,F12_MODIFIABLE,F12_ADDITIONS))
             failures.extend(audit_r039(prior,after))
+        elif checkpoint.get("revision") == R060_REVISION:
+            if checkpoint.get("priorCandidate") != R060_BASELINE or checkpoint.get("precedingRevision") != R039_REVISION:
+                print("Source scope: BLOCKED (r060 predecessor identity)")
+                return 1
+            git("merge-base", "--is-ancestor", F12_BASELINE, R039_BASELINE)
+            git("merge-base", "--is-ancestor", R039_BASELINE, R060_BASELINE)
+            git("merge-base", "--is-ancestor", R060_BASELINE, head)
+            r039_prior, r060_prior = read_tree(R039_BASELINE), read_tree(R060_BASELINE)
+            failures.extend(audit(before,r039_prior,F12_MODIFIABLE,F12_ADDITIONS))
+            failures.extend(audit_r039(r039_prior,r060_prior))
+            failures.extend(audit_r060(r060_prior,after))
         else:
             failures.extend(audit(before,after,F12_MODIFIABLE,F12_ADDITIONS))
     else:

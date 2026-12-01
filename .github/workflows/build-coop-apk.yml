@@ -277,7 +277,29 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Resolve exact checkpoint signing policy
+        id: signing-policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY_POLICY'
+          import json, os
+          from pathlib import Path
+          value = json.loads(Path("docs/on-hands-native-checkpoint.json").read_text(encoding="utf-8"))
+          revision = value.get("revision") if isinstance(value, dict) else None
+          if not isinstance(revision, str) or not revision.strip():
+              raise SystemExit("Exact checkpoint revision is required")
+          branch = os.environ.get("GITHUB_REF", "")
+          if not branch:
+              raise SystemExit("Exact ref is required")
+          qa = revision == "F12-r060-narrow-install-confirmation" or branch == "refs/heads/dev/onhand-f12-install-confirmation-r01"
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a",encoding="utf-8") as handle:
+              handle.write("stable_allowed=" + ("false" if qa else "true") + "\n")
+          if qa:
+              print("Scoped install-confirmation candidate: debug signing only.")
+          PY_POLICY
       - name: Provision stable signing key (when repository secrets are configured)
+        if: steps.signing-policy.outputs.stable_allowed == 'true'
         shell: bash
         env:
           AI_POCKET_KEYSTORE_BASE64: ${{ secrets.AI_POCKET_KEYSTORE_BASE64 }}
@@ -410,7 +432,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Publish verified fixed-signed update APK
-        if: success() && env.AI_POCKET_STABLE_SIGNING == '1'
+        if: success() && steps.signing-policy.outputs.stable_allowed == 'true' && env.AI_POCKET_STABLE_SIGNING == '1'
         uses: actions/upload-artifact@v4
         with:
           name: AI-in-Pocket-Stable-Update-APK
