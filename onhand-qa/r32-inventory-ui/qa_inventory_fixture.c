@@ -118,7 +118,12 @@ static void handle(int fd){
  for(size_t i=0;i<sizeof frames/sizeof *frames;i++){
   if(out(fd,frames[i])<0)return;
   fprintf(stderr,"QA_PULL_PHASE %zu\n",i+1);
-  if(i+1==sizeof frames/sizeof *frames)terminal_sent=1;
+  if(i+1==sizeof frames/sizeof *frames){
+   terminal_sent=1;
+   // The app begins a separate inventory GET as soon as it sees terminal.
+   // Release this single-threaded fixture socket before that GET's 6 s deadline.
+   return;
+  }
   wait_fixture();
  }
 }

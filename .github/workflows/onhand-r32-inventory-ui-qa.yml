@@ -78,7 +78,7 @@ jobs:
           mkdir -p "$native"
           llvm="$ANDROID_SDK_ROOT/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
           code=qa/onhand-qa/r31-pull-ui
-          echo "b24e4ce4b536e55216b24993ef91729ca4a1c239f1f5c0d81717fb9f897d64ac  qa/onhand-qa/r32-inventory-ui/qa_inventory_fixture.c" | sha256sum -c
+          echo "a4607c5bde8225edbd953e2cb2a4dd1e773f5fe230b85be81ee5cb37dc5bfd4c  qa/onhand-qa/r32-inventory-ui/qa_inventory_fixture.c" | sha256sum -c
           "$llvm"/x86_64-linux-android26-clang -std=c11 -Wall -Wextra -Werror -fPIE -pie -O2 -Wl,-z,max-page-size=16384 -DQA_INVENTORY_ARM="$arm" -o "$native/libollama.so" qa/onhand-qa/r32-inventory-ui/qa_inventory_fixture.c
           echo "2e12da4358dbe1aaa285f1e99d05663d7bf5c1d95fab211b2e2bb6b903b43dee  $code/qa_refuse_runner.c" | sha256sum -c
           "$llvm"/x86_64-linux-android26-clang -std=c11 -Wall -Wextra -Werror -fPIE -pie -O2 -Wl,-z,max-page-size=16384 -o "$native/libllama-server.so" "$code/qa_refuse_runner.c"
